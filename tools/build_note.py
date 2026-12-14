@@ -1,20 +1,17 @@
-#!/usr/bin/env python3
-"""Сборка пояснительной записки курсового проекта в формате DOCX.
-
-Источники: docs/diagrams/*.png, app/build/screenshots/*.png, docs/test_results.txt.
-Результат: docs/Пояснительная_записка_АРМ_аквапарка.docx
-"""
 from __future__ import annotations
 
+import re
+import textwrap
 from pathlib import Path
 
 from docx import Document
-from docx.enum.section import WD_ORIENT
+from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
+
 
 ROOT = Path(__file__).resolve().parent.parent
 DIAG = ROOT / "docs" / "diagrams"
@@ -24,21 +21,57 @@ if not SHOTS.exists():
 OUT = ROOT / "docs" / "Пояснительная_записка_АРМ_аквапарка.docx"
 
 FONT = "Times New Roman"
-BODY_SIZE = 12
+CODE_FONT = "Courier New"
+BODY_SIZE = 13
+TABLE_SIZE = 11
+CAPTION_SIZE = 11
+TEXT_WIDTH_CM = 17.4
+
+CHAPTER = {"label": "", "table": 0, "figure": 0, "h2": "", "h3": 0}
 
 
 # ---------------------------------------------------------------------------
 #  Вспомогательные функции оформления
 # ---------------------------------------------------------------------------
 
+def clean_text(value) -> str:
+    """Убирает длинные тире и стрелки из текста пояснительной записки."""
+    text = str(value)
+    for source, target in ((" — ", " - "), (" – ", " - "),
+                           ("—", "-"), ("–", "-"),
+                           ("→", "-"), ("←", "-"), ("↔", "-")):
+        text = text.replace(source, target)
+    return text
+
+
+def set_chapter(label: str) -> None:
+    CHAPTER["label"] = label
+    CHAPTER["table"] = 0
+    CHAPTER["figure"] = 0
+    CHAPTER["h2"] = ""
+    CHAPTER["h3"] = 0
+
+
+def chapter_label(text: str) -> str:
+    upper = clean_text(text).strip().upper()
+    match = re.match(r"^(\d+)\b", upper)
+    if match:
+        return match.group(1)
+    match = re.search(r"ПРИЛОЖЕНИЕ\s+([А-ЯA-Z])", upper)
+    if match:
+        return match.group(1)
+    return ""
+
+
 def set_run_font(run, size: float = BODY_SIZE, bold: bool | None = None,
-                 italic: bool | None = None, color: RGBColor | None = None) -> None:
-    run.font.name = FONT
+                 italic: bool | None = None, color: RGBColor | None = None,
+                 font: str = FONT) -> None:
+    run.font.name = font
     run.font.size = Pt(size)
     rpr = run._element.get_or_add_rPr()
     rfonts = rpr.get_or_add_rFonts()
-    rfonts.set(qn("w:eastAsia"), FONT)
-    rfonts.set(qn("w:cs"), FONT)
+    for attr in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
+        rfonts.set(qn(attr), font)
     if bold is not None:
         run.bold = bold
     if italic is not None:
@@ -47,52 +80,86 @@ def set_run_font(run, size: float = BODY_SIZE, bold: bool | None = None,
         run.font.color.rgb = color
 
 
-def setup_styles(doc: Document) -> None:
-    normal = doc.styles["Normal"]
-    normal.font.name = FONT
-    normal.font.size = Pt(BODY_SIZE)
-    normal.paragraph_format.line_spacing_rule = WD_LINE_SPACING.ONE_POINT_FIVE
-    normal.paragraph_format.space_after = Pt(0)
-    normal.paragraph_format.space_before = Pt(0)
-    normal.paragraph_format.first_line_indent = Cm(1.25)
-    normal.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    rpr = normal.element.get_or_add_rPr()
+def ensure_paragraph_style(doc: Document, name: str):
+    try:
+        return doc.styles[name]
+    except KeyError:
+        return doc.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+
+
+def format_style(style, *, size: float, bold: bool = False,
+                 before: float = 0, after: float = 0,
+                 first: float = 1.5, left: float = 0,
+                 align=WD_ALIGN_PARAGRAPH.JUSTIFY, line: float = 1.2,
+                 font: str = FONT, keep_next: bool = False) -> None:
+    style.font.name = font
+    style.font.size = Pt(size)
+    style.font.bold = bold
+    style.font.color.rgb = RGBColor(0, 0, 0)
+    pf = style.paragraph_format
+    pf.space_before = Pt(before)
+    pf.space_after = Pt(after)
+    pf.first_line_indent = Cm(first)
+    pf.left_indent = Cm(left)
+    pf.line_spacing = line
+    pf.alignment = align
+    pf.keep_with_next = keep_next
+    rpr = style.element.get_or_add_rPr()
     rfonts = rpr.get_or_add_rFonts()
-    rfonts.set(qn("w:eastAsia"), FONT)
+    for attr in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
+        rfonts.set(qn(attr), font)
 
-    for name, size, before, after in (
-        ("Heading 1", 16, 0, 16),
-        ("Heading 2", 14, 14, 8),
-        ("Heading 3", 12.5, 10, 6),
-    ):
-        style = doc.styles[name]
-        style.font.name = FONT
-        style.font.size = Pt(size)
-        style.font.bold = True
-        style.font.color.rgb = RGBColor(0, 0, 0)
-        style.paragraph_format.first_line_indent = Cm(0)
-        style.paragraph_format.space_before = Pt(before)
-        style.paragraph_format.space_after = Pt(after)
-        style.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
-        style.paragraph_format.keep_with_next = True
-        style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
 
-    caption = doc.styles
-    # Стиль подписи к рисунку/таблице создаётся при необходимости вручную.
+def setup_styles(doc: Document) -> None:
+    format_style(doc.styles["Normal"], size=BODY_SIZE, before=0, after=0,
+                 first=1.5, align=WD_ALIGN_PARAGRAPH.JUSTIFY, line=1.2)
+
+    format_style(doc.styles["Heading 1"], size=14, bold=True, before=0,
+                 after=26, first=1.5, align=WD_ALIGN_PARAGRAPH.LEFT,
+                 line=1.2, keep_next=True)
+    doc.styles["Heading 1"].font.all_caps = True
+    doc.styles["Heading 1"].paragraph_format.page_break_before = True
+
+    for name in ("Heading 2", "Heading 3"):
+        format_style(doc.styles[name], size=14, bold=True, before=39,
+                     after=39, first=1.5, align=WD_ALIGN_PARAGRAPH.JUSTIFY,
+                     line=1.2, keep_next=True)
+
+    table_caption = ensure_paragraph_style(doc, "TableCaption")
+    format_style(table_caption, size=CAPTION_SIZE, before=0, after=3,
+                 first=0, align=WD_ALIGN_PARAGRAPH.CENTER, line=1.2,
+                 keep_next=True)
+
+    figure_caption = ensure_paragraph_style(doc, "FigureCaption")
+    format_style(figure_caption, size=CAPTION_SIZE, before=6, after=12,
+                 first=0, align=WD_ALIGN_PARAGRAPH.CENTER, line=1.2)
+
+    code = ensure_paragraph_style(doc, "CodeBlock")
+    format_style(code, size=BODY_SIZE, before=6, after=6, first=0, left=1.5,
+                 align=WD_ALIGN_PARAGRAPH.LEFT, line=1.2, font=CODE_FONT)
+
+    for name in ("Normal", "Heading 1", "Heading 2", "Heading 3",
+                 "TableCaption", "FigureCaption", "CodeBlock"):
+        rpr = doc.styles[name].element.get_or_add_rPr()
+        lang = OxmlElement("w:lang")
+        lang.set(qn("w:val"), "ru-RU")
+        lang.set(qn("w:eastAsia"), "ru-RU")
+        rpr.append(lang)
 
 
 def configure_section(section) -> None:
     section.page_width = Cm(21.0)
     section.page_height = Cm(29.7)
-    section.top_margin = Cm(2.0)
-    section.bottom_margin = Cm(2.0)
-    section.left_margin = Cm(2.5)
-    section.right_margin = Cm(1.5)
-    section.header_distance = Cm(1.2)
-    section.footer_distance = Cm(1.0)
+    section.top_margin = Cm(2.5)
+    section.bottom_margin = Cm(2.75)
+    section.left_margin = Cm(2.6)
+    section.right_margin = Cm(1.0)
+    section.header_distance = Cm(0.5)
+    section.footer_distance = Cm(0.5)
 
 
-def add_field(paragraph, instruction: str, placeholder: str = "") -> None:
+def add_field(paragraph, instruction: str, placeholder: str = "",
+              size: float = 11) -> None:
     run = paragraph.add_run()
     begin = OxmlElement("w:fldChar")
     begin.set(qn("w:fldCharType"), "begin")
@@ -110,7 +177,7 @@ def add_field(paragraph, instruction: str, placeholder: str = "") -> None:
     run._r.append(separate)
     run._r.append(text)
     run._r.append(end)
-    set_run_font(run, 10)
+    set_run_font(run, size)
 
 
 def setup_header_footer(doc: Document) -> None:
@@ -118,22 +185,24 @@ def setup_header_footer(doc: Document) -> None:
     section.different_first_page_header_footer = True
 
     header = section.header.paragraphs[0]
-    header.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    header.paragraph_format.first_line_indent = Cm(0)
-    run = header.add_run("Курсовой проект · АРМ администратора аквапарка")
-    set_run_font(run, 9, italic=True, color=RGBColor(0x60, 0x60, 0x60))
+    header.text = ""
 
     footer = section.footer.paragraphs[0]
-    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    footer.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     footer.paragraph_format.first_line_indent = Cm(0)
-    add_field(footer, " PAGE ", "2")
+    footer.paragraph_format.space_before = Pt(0)
+    footer.paragraph_format.space_after = Pt(0)
+    label = footer.add_run("Лист ")
+    set_run_font(label, 11)
+    add_field(footer, " PAGE ", "2", size=11)
 
 
 def add_toc(doc: Document) -> None:
     paragraph = doc.add_paragraph()
     paragraph.paragraph_format.first_line_indent = Cm(0)
-    add_field(paragraph, r'TOC \o "1-2" \h \z \u',
-              "Содержание будет построено при открытии документа (F9).")
+    paragraph.paragraph_format.space_before = Pt(6)
+    add_field(paragraph, r'TOC \o "1-3" \h \z \u',
+              "Содержание обновляется при открытии документа (F9).", size=13)
 
 
 def add_paragraph(doc: Document, text: str, *, align=WD_ALIGN_PARAGRAPH.JUSTIFY,
@@ -141,30 +210,41 @@ def add_paragraph(doc: Document, text: str, *, align=WD_ALIGN_PARAGRAPH.JUSTIFY,
                   italic: bool = False, space_after: float = 0) -> None:
     p = doc.add_paragraph()
     p.alignment = align
-    p.paragraph_format.first_line_indent = Cm(1.25 if indent else 0)
+    p.paragraph_format.first_line_indent = Cm(1.5 if indent else 0)
+    p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(space_after)
-    run = p.add_run(text)
+    p.paragraph_format.line_spacing = 1.2
+    run = p.add_run(clean_text(text))
     set_run_font(run, size, bold=bold, italic=italic)
+
+
+def add_empty_line(doc: Document, size: float = BODY_SIZE) -> None:
+    p = doc.add_paragraph()
+    p.paragraph_format.first_line_indent = Cm(0)
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(0)
+    p.paragraph_format.line_spacing = 1.2
+    run = p.add_run("")
+    set_run_font(run, size)
 
 
 def add_bullets(doc: Document, items: list[str]) -> None:
     for item in items:
         p = doc.add_paragraph()
-        p.paragraph_format.first_line_indent = Cm(1.25)
-        p.paragraph_format.left_indent = Cm(1.25)
-        p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-        run = p.add_run("— " + item)
-        set_run_font(run)
+        p.paragraph_format.first_line_indent = Cm(1.5)
+        p.paragraph_format.left_indent = Cm(0)
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        p.paragraph_format.line_spacing = 1.2
+        p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        run = p.add_run("- " + clean_text(item))
+        set_run_font(run, BODY_SIZE)
 
 
 def add_caption(doc: Document, text: str) -> None:
-    p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.first_line_indent = Cm(0)
-    p.paragraph_format.space_before = Pt(4)
-    p.paragraph_format.space_after = Pt(10)
-    run = p.add_run(text)
-    set_run_font(run, 11, italic=True)
+    p = doc.add_paragraph(style="TableCaption")
+    run = p.add_run(clean_text(text))
+    set_run_font(run, CAPTION_SIZE)
 
 
 def add_figure(doc: Document, image: Path, caption: str, width_cm: float) -> None:
@@ -172,9 +252,17 @@ def add_figure(doc: Document, image: Path, caption: str, width_cm: float) -> Non
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.first_line_indent = Cm(0)
     p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(0)
     p.paragraph_format.keep_with_next = True
     p.add_run().add_picture(str(image), width=Cm(width_cm))
-    add_caption(doc, caption)
+
+    match = re.match(r"^Рисунок\s*\d+(?:\.\d+)?\s*[-—–]\s*(.+)$", caption)
+    title = match.group(1) if match else re.sub(r"^Рисунок\s*[-—–]?\s*", "", caption)
+    CHAPTER["figure"] += 1
+    number = f"{CHAPTER['label']}.{CHAPTER['figure']}" if CHAPTER["label"] else str(CHAPTER["figure"])
+    p = doc.add_paragraph(style="FigureCaption")
+    run = p.add_run(clean_text(f"Рисунок {number} - {title}"))
+    set_run_font(run, CAPTION_SIZE)
 
 
 def shade_cell(cell, fill: str) -> None:
@@ -194,23 +282,25 @@ def set_cell_text(cell, text: str, size: float, bold: bool = False,
     p.paragraph_format.first_line_indent = Cm(0)
     p.paragraph_format.space_after = Pt(0)
     p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
-    run = p.add_run(text)
+    p.paragraph_format.line_spacing = 1.2
+    run = p.add_run(clean_text(text))
     set_run_font(run, size, bold=bold)
 
 
 def add_table(doc: Document, headers: list[str], rows: list[list[str]],
-              widths: list[float] | None = None, *, sizes: float = 9.5,
-              caption: str | None = None, center_cols: set[int] | None = None) -> None:
+              widths: list[float] | None = None, *, sizes: float = TABLE_SIZE,
+              caption: str | None = None, center_cols: set[int] | None = None,
+              continuation: bool = False) -> None:
+    add_empty_line(doc)
+
     if caption:
-        p = doc.add_paragraph()
-        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-        p.paragraph_format.first_line_indent = Cm(0)
-        p.paragraph_format.space_before = Pt(8)
-        p.paragraph_format.space_after = Pt(3)
-        p.paragraph_format.keep_with_next = True
-        run = p.add_run(caption)
-        set_run_font(run, 11, italic=False)
+        match = re.match(r"^Таблица\s*\d*(?:\.\d+)?\s*[-—–]\s*(.+)$", caption)
+        title = match.group(1) if match else re.sub(r"^Таблица\s*[-—–]?\s*", "", caption)
+        if not continuation:
+            CHAPTER["table"] += 1
+        number = f"{CHAPTER['label']}.{CHAPTER['table']}" if CHAPTER["label"] else str(CHAPTER["table"])
+        prefix = "Продолжение таблицы" if continuation else "Таблица"
+        add_caption(doc, f"{prefix} {number} - {title}")
 
     table = doc.add_table(rows=1, cols=len(headers))
     table.style = "Table Grid"
@@ -219,71 +309,130 @@ def add_table(doc: Document, headers: list[str], rows: list[list[str]],
 
     header_cells = table.rows[0].cells
     for index, title in enumerate(headers):
-        set_cell_text(header_cells[index], title, sizes, bold=True,
+        set_cell_text(header_cells[index], title, TABLE_SIZE, bold=True,
                       align=WD_ALIGN_PARAGRAPH.CENTER)
-        shade_cell(header_cells[index], "DCE9F2")
+        shade_cell(header_cells[index], "E7E6E6")
 
     tr_pr = table.rows[0]._tr.get_or_add_trPr()
     tbl_header = OxmlElement("w:tblHeader")
     tbl_header.set(qn("w:val"), "true")
     tr_pr.append(tbl_header)
+    cant_split = OxmlElement("w:cantSplit")
+    tr_pr.append(cant_split)
 
     for row in rows:
         cells = table.add_row().cells
+        row_pr = table.rows[-1]._tr.get_or_add_trPr()
+        row_pr.append(OxmlElement("w:cantSplit"))
         for index, value in enumerate(row):
             align = WD_ALIGN_PARAGRAPH.CENTER if center_cols and index in center_cols \
                 else WD_ALIGN_PARAGRAPH.LEFT
-            set_cell_text(cells[index], str(value), sizes, align=align)
+            set_cell_text(cells[index], str(value), TABLE_SIZE, align=align)
 
-    total_width = Cm(17.0)
     if widths:
-        for row in table.rows:
-            for index, width in enumerate(widths):
-                row.cells[index].width = Cm(width)
+        scale = TEXT_WIDTH_CM / sum(widths)
+        widths = [width * scale for width in widths]
     else:
-        each = 17.0 / len(headers)
-        for row in table.rows:
-            for cell in row.cells:
-                cell.width = Cm(each)
+        widths = [TEXT_WIDTH_CM / len(headers)] * len(headers)
 
-    # Небольшой отступ после таблицы.
-    p = doc.add_paragraph()
-    p.paragraph_format.first_line_indent = Cm(0)
-    p.paragraph_format.space_after = Pt(4)
-    p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    table.autofit = False
+    tbl_pr = table._tbl.tblPr
+    layout = OxmlElement("w:tblLayout")
+    layout.set(qn("w:type"), "fixed")
+    tbl_pr.append(layout)
+
+    for index, width in enumerate(widths):
+        table.columns[index].width = Cm(width)
+        for row in table.rows:
+            row.cells[index].width = Cm(width)
+
+    for row_index, row in enumerate(table.rows):
+        keep = row_index < len(table.rows) - 1
+        for cell in row.cells:
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.keep_with_next = keep
+
+    add_empty_line(doc)
+
+
+def wrap_code_line(line: str, limit: int = 54) -> list[str]:
+    if not line.strip():
+        return [""]
+    if len(line) <= limit:
+        return [line]
+    indent = len(line) - len(line.lstrip(" "))
+    subsequent = " " * min(indent + 4, 16)
+    wrapped = textwrap.wrap(
+        line.strip(), width=limit, initial_indent=" " * indent,
+        subsequent_indent=subsequent,
+        break_long_words=False, break_on_hyphens=False,
+        replace_whitespace=False,
+    )
+    return wrapped or [line]
 
 
 def add_code(doc: Document, text: str) -> None:
-    table = doc.add_table(rows=1, cols=1)
-    table.style = "Table Grid"
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    cell = table.rows[0].cells[0]
-    cell.text = ""
-    for index, line in enumerate(text.splitlines()):
-        p = cell.paragraphs[0] if index == 0 else cell.add_paragraph()
-        p.paragraph_format.first_line_indent = Cm(0)
-        p.paragraph_format.space_after = Pt(0)
-        p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
-        run = p.add_run(line)
-        set_run_font(run, 8.5)
-        run.font.name = "Consolas"
-    p = doc.add_paragraph()
+    p = doc.add_paragraph(style="CodeBlock")
     p.paragraph_format.first_line_indent = Cm(0)
-    p.paragraph_format.space_after = Pt(4)
-    p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
+    p.paragraph_format.left_indent = Cm(1.5)
+    p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(6)
+    p.paragraph_format.line_spacing = 1.2
+    p.paragraph_format.keep_together = True
+
+    lines: list[str] = []
+    for raw in text.splitlines():
+        lines.extend(wrap_code_line(raw.rstrip()))
+
+    for index, line in enumerate(lines):
+        run = p.add_run(line)
+        set_run_font(run, BODY_SIZE, font=CODE_FONT)
+        if index < len(lines) - 1:
+            run.add_break()
 
 
 def h1(doc: Document, text: str, new_page: bool = True) -> None:
-    heading = doc.add_heading(text, level=1)
+    set_chapter(chapter_label(text))
+    heading = doc.add_paragraph(style="Heading 1")
     heading.paragraph_format.page_break_before = new_page
+    run = heading.add_run(clean_text(text))
+    set_run_font(run, 14, bold=True)
 
 
 def h2(doc: Document, text: str) -> None:
-    doc.add_heading(text, level=2)
+    heading = doc.add_paragraph(style="Heading 2")
+    if len(doc.paragraphs) >= 2 and doc.paragraphs[-2].style.name == "Heading 1":
+        heading.paragraph_format.space_before = Pt(0)
+    run = heading.add_run(clean_text(text))
+    set_run_font(run, 14, bold=True)
+    match = re.match(r"^(\d+(?:\.\d+)+)", text.strip())
+    CHAPTER["h2"] = match.group(1) if match else ""
+    CHAPTER["h3"] = 0
 
 
 def h3(doc: Document, text: str) -> None:
-    doc.add_heading(text, level=3)
+    title = clean_text(text).strip()
+    if not re.match(r"^\d", title) and CHAPTER.get("h2"):
+        CHAPTER["h3"] = CHAPTER.get("h3", 0) + 1
+        title = f"{CHAPTER['h2']}.{CHAPTER['h3']} {title}"
+    heading = doc.add_paragraph(style="Heading 3")
+    if len(doc.paragraphs) >= 2 and doc.paragraphs[-2].style.name == "Heading 2":
+        heading.paragraph_format.space_before = Pt(0)
+    run = heading.add_run(title)
+    set_run_font(run, 14, bold=True)
+
+
+def appendix_heading(doc: Document, text: str) -> None:
+    """Подзаголовок приложения без попадания в автоматическое содержание."""
+    paragraph = doc.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    paragraph.paragraph_format.first_line_indent = Cm(1.5)
+    paragraph.paragraph_format.space_before = Pt(39)
+    paragraph.paragraph_format.space_after = Pt(39)
+    paragraph.paragraph_format.line_spacing = 1.2
+    paragraph.paragraph_format.keep_with_next = True
+    run = paragraph.add_run(clean_text(text))
+    set_run_font(run, 14, bold=True)
 
 
 # ---------------------------------------------------------------------------
@@ -291,56 +440,63 @@ def h3(doc: Document, text: str) -> None:
 # ---------------------------------------------------------------------------
 
 def title_page(doc: Document) -> None:
-    def line(text: str, size: float = 12, bold: bool = False, before: float = 0,
-             after: float = 0, align=WD_ALIGN_PARAGRAPH.CENTER, italic: bool = False):
+    def no_hyphen(paragraph) -> None:
+        p_pr = paragraph._p.get_or_add_pPr()
+        suppress = OxmlElement("w:suppressAutoHyphens")
+        suppress.set(qn("w:val"), "true")
+        p_pr.insert_element_before(
+            suppress, "w:spacing", "w:ind", "w:contextualSpacing",
+            "w:mirrorIndents", "w:suppressOverlap", "w:jc", "w:textDirection",
+            "w:textAlignment", "w:textboxTightWrap", "w:outlineLvl",
+            "w:divId", "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
+
+    def line(text: str, size: float = 13, bold: bool = False, before: float = 0,
+             after: float = 0, align=WD_ALIGN_PARAGRAPH.CENTER,
+             italic: bool = False, right: str | None = None):
         p = doc.add_paragraph()
         p.alignment = align
         p.paragraph_format.first_line_indent = Cm(0)
         p.paragraph_format.space_before = Pt(before)
         p.paragraph_format.space_after = Pt(after)
-        p.paragraph_format.line_spacing_rule = WD_LINE_SPACING.SINGLE
-        run = p.add_run(text)
+        p.paragraph_format.line_spacing = 1.0
+        no_hyphen(p)
+        if right is not None:
+            p.paragraph_format.tab_stops.add_tab_stop(
+                Cm(TEXT_WIDTH_CM), WD_TAB_ALIGNMENT.RIGHT)
+            text = text + "\t" + right
+        run = p.add_run(clean_text(text))
         set_run_font(run, size, bold=bold, italic=italic)
         return p
 
-    line("МИНИСТЕРСТВО НАУКИ И ВЫСШЕГО ОБРАЗОВАНИЯ", 12)
-    line("РОССИЙСКОЙ ФЕДЕРАЦИИ", 12)
-    line("____________________________________________________________", 12, after=4)
-    line("(наименование образовательной организации)", 9, italic=True, after=18)
-    line("Кафедра информационных систем и технологий", 12, after=60)
+    line("МИНИСТЕРСТВО ОБРАЗОВАНИЯ РЕСПУБЛИКИ БЕЛАРУСЬ", 14)
+    line("УЧРЕЖДЕНИЕ ОБРАЗОВАНИЯ", 14, before=18)
+    line("«БРЕСТСКИЙ ГОСУДАРСТВЕННЫЙ ТЕХНИЧЕСКИЙ УНИВЕРСИТЕТ»", 14)
+    line("Кафедра «Интеллектуальные информационные технологии»", 14,
+         before=30, after=30)
 
-    line("КУРСОВОЙ ПРОЕКТ", 20, bold=True, after=8)
-    line("по дисциплине «Базы данных»", 14, after=6)
-    line("на тему:", 12, after=4)
-    line("«Разработка мобильного автоматизированного рабочего места", 14, bold=True)
-    line("администратора аквапарка»", 14, bold=True, after=10)
-    line("Вариант: мобильное приложение для ОС Android", 11, italic=True, after=70)
+    line("ТЕМА: Разработка мобильного автоматизированного рабочего места "
+         "администратора аквапарка", 14, before=39, after=39)
+    line("ПОЯСНИТЕЛЬНАЯ ЗАПИСКА К КУРСОВОЙ РАБОТЕ", 14, before=39, after=39)
+    line("ПО ДИСЦИПЛИНЕ “Проектирование баз данных”", 14, after=30)
+    line("КП.ИИ-28.240162-03 81-00", 13, after=10)
 
     p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.first_line_indent = Cm(0)
-    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    p.paragraph_format.space_after = Pt(8)
-    run = p.add_run("Выполнил: студент группы ИИ-28 Клименко М.С.")
-    set_run_font(run, 12)
-    p2 = doc.add_paragraph()
-    p2.paragraph_format.first_line_indent = Cm(0)
-    p2.paragraph_format.space_after = Pt(18)
-    run = p2.add_run("_________________________ / ______________________ /")
-    set_run_font(run, 12)
-    p3 = doc.add_paragraph()
-    p3.paragraph_format.first_line_indent = Cm(0)
-    p3.paragraph_format.space_after = Pt(4)
-    run = p3.add_run("Руководитель: ______________________________________")
-    set_run_font(run, 12)
-    p4 = doc.add_paragraph()
-    p4.paragraph_format.first_line_indent = Cm(0)
-    p4.paragraph_format.space_after = Pt(40)
-    run = p4.add_run("Оценка: ____________________")
-    set_run_font(run, 12)
+    p.paragraph_format.space_before = Pt(0)
+    p.paragraph_format.space_after = Pt(39)
+    p.paragraph_format.line_spacing = 1.0
+    no_hyphen(p)
+    run = p.add_run("Листов ")
+    set_run_font(run, 13)
+    add_field(p, " NUMPAGES ", "60", size=13)
 
-    line("2026", 12)
+    line("Руководитель", 13, before=110, align=WD_ALIGN_PARAGRAPH.LEFT,
+         right="Якимук А. Г.")
+    line("Выполнил: студент группы ИИ-28", 13, before=30,
+         align=WD_ALIGN_PARAGRAPH.LEFT, right="Клименко М. С.")
+    line("2026", 14, before=70)
     doc.add_page_break()
-
 
 # ---------------------------------------------------------------------------
 #  Введение
@@ -376,7 +532,7 @@ def introduction(doc: Document) -> None:
         "сформулированы функциональные и нефункциональные требования, построены "
         "пользовательские сценарии;",
         "спроектирована нормализованная до третьей нормальной формы база данных "
-        "из десяти таблиц, построены ER- и логическая модели;",
+        "из десяти таблиц, построены модель «сущность - связь» и логическая модель;",
         "разработаны SQL-скрипты создания схемы, наполнения, запросов и отчётов, "
         "реализованы триггеры, представления и обоснованный индекс;",
         "реализовано мобильное приложение на Kotlin с интерфейсом Jetpack Compose "
@@ -395,12 +551,32 @@ def introduction(doc: Document) -> None:
         "работающем автономно без сервера, и в воспроизводимом наборе SQL-скриптов "
         "и тестов, которые можно повторно использовать в учебном процессе.")
     add_paragraph(doc,
-        "Пояснительная записка состоит из введения, шести разделов, заключения, "
-        "списка источников и приложений. В первом разделе анализируется "
-        "предметная область и формулируются требования, во втором — проектируется "
-        "база данных, в третьем — описывается SQL-реализация, в четвёртом — "
-        "архитектура и экраны приложения, в пятом — методика и результаты "
-        "тестирования, в шестом — руководство пользователя.")
+        "При выполнении работы применялись методы системного анализа предметной "
+        "области, концептуального и логического проектирования баз данных, "
+        "нормализации отношений, а также тестирования программного обеспечения. "
+        "Проектирование велось от модели «сущность - связь» к реляционной схеме и "
+        "далее к программной реализации, что позволило сохранить согласованность "
+        "требований, структуры данных и пользовательского интерфейса.")
+    add_paragraph(doc,
+        "Информационную базу составили учебные и методические материалы по "
+        "проектированию баз данных, документация по языку SQL, руководства по "
+        "платформе Android и системе сборки Gradle, а также наблюдения за работой "
+        "администратора аквапарка. Все эксперименты выполнялись на локальной базе "
+        "данных, поэтому результаты воспроизводимы без подключения к внешним "
+        "сервисам.")
+    add_paragraph(doc,
+        "Основные результаты работы проверены автоматическими тестами базы "
+        "данных, слоя доступа к данным и интерфейса. Итоговый проект собран в виде "
+        "устанавливаемого пакета приложения, а исходный код, скрипты и документация "
+        "размещены в открытом репозитории.")
+    add_paragraph(doc,
+        "Пояснительная записка состоит из введения, пяти разделов, заключения, "
+        "списка использованных источников и двух приложений. В первом разделе "
+        "анализируется предметная область и формулируются требования, во "
+        "втором проектируется база данных, в третьем описывается SQL-реализация, "
+        "в четвёртом - архитектура и экраны приложения, в пятом - методика и "
+        "результаты тестирования. Приложение А содержит сведения о репозитории "
+        "и структуре проекта, приложение Б - руководство пользователя.")
 
 
 # ---------------------------------------------------------------------------
@@ -465,19 +641,19 @@ def chapter_analysis(doc: Document) -> None:
         "Ниже приведены три ключевых пользовательских сценария, покрывающих "
         "основные функции АРМ.")
 
-    h3(doc, "Сценарий 1. Регистрация и обработка происшествия")
+    h3(doc, "Регистрация и обработка происшествия")
     add_paragraph(doc,
         "Администратор открывает главный экран и нажимает «Происшествие». В форме "
         "выбирает зону (например, «Бассейн „Волна“»), тип «Человек в воде вне зоны "
         "контроля», при необходимости указывает оборудование, критичность "
         "автоматически устанавливается равной 3, вводит описание. После нажатия "
         "«Зарегистрировать» приложение одной транзакцией создаёт запись в "
-        "incidents и событие created в incident_events. Открывается карточка "
+        "таблице происшествий и событие создания в журнале событий. Открывается карточка "
         "происшествия. Администратор нажимает «Взять в работу», затем «Зафиксировать "
         "решение» и вводит текст решения. После проверки результата он закрывает "
         "происшествие. Каждый переход статуса фиксируется в истории.")
 
-    h3(doc, "Сценарий 2. Контроль загрузки зон и формирование отчёта")
+    h3(doc, "Контроль загрузки зон и формирование отчёта")
     add_paragraph(doc,
         "На главном экране администратор видит количество открытых происшествий, "
         "число происшествий высокой критичности, перегруженных зон и просроченных "
@@ -487,7 +663,7 @@ def chapter_analysis(doc: Document) -> None:
         "получает количество происшествий по зонам, среднее время решения и пик "
         "посещаемости. Отчёт выгружается в CSV и передаётся руководителю.")
 
-    h3(doc, "Сценарий 3. Планирование смен и контроль оборудования")
+    h3(doc, "Планирование смен и контроль оборудования")
     add_paragraph(doc,
         "В разделе «Смены» администратор просматривает неделю, переключается на "
         "следующую и назначает смену: выбирает активного сотрудника, зону, дату, "
@@ -524,61 +700,76 @@ def chapter_analysis(doc: Document) -> None:
             ["ФТ-01", "Главный экран показывает открытые происшествия, число "
              "происшествий высокой критичности, перегруженные зоны, просроченные "
              "проверки, число происшествий за сегодня и активных сотрудников",
-             "Визуальная проверка, RepositoryTest"],
+             "Визуальная проверка, тесты репозитория"],
             ["ФТ-02", "Журнал происшествий поддерживает фильтры по статусу и "
              "минимальной критичности, поиск по зоне, типу и описанию, сортировку "
              "по дате, критичности и длительности",
-             "IncidentsScreen, RepositoryTest"],
+             "Экран журнала, тесты репозитория"],
             ["ФТ-03", "Регистрация происшествия с выбором зоны и типа из "
              "справочников, необязательным оборудованием, критичностью 1–3 и "
              "описанием 5–500 символов",
-             "CreateIncidentScreen, RepositoryTest"],
+             "Экран регистрации, тесты репозитория"],
             ["ФТ-04", "Карточка происшествия содержит полные реквизиты и "
-             "хронологическую историю событий", "IncidentDetailScreen"],
-            ["ФТ-05", "Поддерживается жизненный цикл new → in_progress → resolved → "
-             "closed и возврат resolved → in_progress; недопустимые переходы "
-             "отклоняются", "Триггер БД, RepositoryTest"],
+             "хронологическую историю событий", "Экран карточки происшествия"],
+            ["ФТ-05", "Поддерживается жизненный цикл: новое, в работе, решено, "
+             "закрыто; допускается возврат из состояния «решено» в состояние "
+             "«в работе»; недопустимые переходы отклоняются", "Триггер базы данных, тесты репозитория"],
             ["ФТ-06", "Решение и комментарии сохраняются с проверкой длины и "
-             "отображаются в истории", "Диалоги ввода, RepositoryTest"],
+             "отображаются в истории", "Диалоги ввода, тесты репозитория"],
             ["ФТ-07", "Раздел «Зоны» показывает загрузку в процентах, позволяет "
              "добавлять, изменять и удалять зоны; удаление связано с проверкой "
-             "ссылок", "ZonesScreen, RepositoryTest"],
+             "ссылок", "Экран зон, тесты репозитория"],
             ["ФТ-08", "Раздел «Смены» показывает неделю, позволяет назначать и "
              "отменять будущие смены; пересечения и неактивные сотрудники "
-             "запрещены", "ShiftsScreen, Триггер БД"],
+             "запрещены", "Экран смен, триггер базы данных"],
             ["ФТ-09", "Три отчёта (оперативный, сводный, проблемный) строятся по "
-             "параметрам и выгружаются в CSV", "ReportsScreen, RepositoryTest"],
-            ["ФТ-10", "База данных хранится локально, копируется из assets при "
+             "параметрам и выгружаются в CSV", "Экран отчётов, тесты репозитория"],
+            ["ФТ-10", "База данных хранится локально, копируется из встроенных ресурсов при "
              "первом запуске, сохраняет изменения и может быть восстановлена",
-             "DatabaseManager, RepositoryTest"],
+             "Менеджер базы данных, тесты репозитория"],
             ["ФТ-11", "Ошибочные ситуации сопровождаются понятными сообщениями, "
-             "пустые выборки — поясняющим пустым состоянием", "ErrorCard, EmptyState"],
+             "пустые выборки — поясняющим пустым состоянием", "Карточка ошибки, пустое состояние"],
             ["ФТ-12", "Интерфейс локализован на русский язык, даты и время "
-             "отображаются в формате dd.MM.yyyy HH:mm", "Formats, скриншоты"],
+             "отображаются в формате dd.MM.yyyy HH:mm", "Форматирование значений, скриншоты"],
         ],
-        widths=[1.3, 10.6, 5.1], caption="Таблица 2 — Функциональные требования",
+        widths=[2.0, 10.1, 4.9], caption="Таблица 2 — Функциональные требования",
         sizes=9)
 
     h2(doc, "1.5 Нефункциональные требования")
     add_table(doc,
         ["ID", "Требование", "Значение / ограничение"],
         [
-            ["НФТ-01", "Платформа", "Android 8.0 (API 26) и выше"],
+            ["НФТ-01", "Платформа", "Android 8.0 (уровень API 26) и выше"],
             ["НФТ-02", "Автономность", "Работа без сети; все данные в локальной SQLite"],
             ["НФТ-03", "Объём демонстрационных данных", "не менее 50 операций "
              "(фактически 64 происшествия, 186 событий)"],
             ["НФТ-04", "Время отклика", "не более 1 с на типовой запрос при "
              "демонстрационном объёме"],
             ["НФТ-05", "Надёжность", "транзакции, внешние ключи, триггеры, "
-             "integrity_check = ok"],
+             "проверка целостности успешна"],
             ["НФТ-06", "Удобство", "Material 3, крупные элементы, понятные "
              "сообщения об ошибках, пустые состояния"],
-            ["НФТ-07", "Сопровождаемость", "слоистое разделение, отсутствие ORM, "
+            ["НФТ-07", "Сопровождаемость", "слоистое разделение, отсутствие объектно-реляционного отображения, "
              "параметризованные SQL-запросы"],
             ["НФТ-08", "Локализация", "русский язык интерфейса и отчётов"],
         ],
-        widths=[1.6, 5.2, 10.2], caption="Таблица 3 — Нефункциональные требования",
+        widths=[2.2, 4.8, 10.0], caption="Таблица 3 — Нефункциональные требования",
         sizes=9)
+    add_paragraph(doc,
+        "Перечисленные требования образуют основу для проектирования базы "
+        "данных и приложения. Каждое функциональное требование прослеживается "
+        "до конкретного экрана, SQL-запроса или автоматического теста, что "
+        "позволяет проверить полноту реализации при защите работы. "
+        "Нефункциональные требования задают ограничения по платформе, "
+        "автономности, объёму данных и времени отклика.")
+    add_paragraph(doc,
+        "Границы проекта определены сознательно. Приложение работает с локальной "
+        "базой данных на одном устройстве и не обменивается данными с сервером, "
+        "поэтому в нём нет синхронизации, учётных записей и разграничения прав "
+        "на уровне сети. Персональные данные ограничены служебной информацией о "
+        "сотрудниках, а сведения о посетителях не сохраняются. Такие ограничения "
+        "соответствуют учебному характеру работы и не снижают ценности "
+        "полученного результата.")
 
 
 # ---------------------------------------------------------------------------
@@ -599,41 +790,41 @@ def chapter_design(doc: Document) -> None:
         "сотрудников; зона содержит много единиц оборудования; происшествие "
         "относится ровно к одной зоне и одному типу; оборудование в происшествии "
         "необязательно; у происшествия много событий истории.")
-    add_figure(doc, DIAG / "er.png", "Рисунок 1 — Концептуальная ER-модель", 16.5)
+    add_figure(doc, DIAG / "er.png", "Рисунок 1 — Концептуальная модель «сущность - связь»", 16.5)
     add_paragraph(doc,
-        "Связь «происшествие — оборудование» имеет необязательный характер "
-        "со стороны происшествия (обозначение |o—o{): происшествие может быть не "
-        "связано с оборудованием, но одна единица оборудования может фигурировать "
+        "Связь «происшествие - оборудование» имеет необязательный характер "
+        "со стороны происшествия: происшествие может быть не связано с "
+        "оборудованием, но одна единица оборудования может фигурировать "
         "во многих происшествиях. При удалении оборудования ссылка в происшествии "
-        "обнуляется (ON DELETE SET NULL), чтобы не разрушать историю.")
+        "обнуляется (правило ON DELETE SET NULL), чтобы не разрушать историю.")
 
     h2(doc, "2.2 Логическая модель и нормализация")
+    add_figure(doc, DIAG / "logical.png", "Рисунок 2 — Логическая модель данных", 16.0)
     add_paragraph(doc,
         "Логическая модель представляет десять отношений с первичными и внешними "
-        "ключами. Все таблицы имеют суррогатный первичный ключ id типа INTEGER "
-        "PRIMARY KEY AUTOINCREMENT, кроме случаев, где достаточно естественного "
-        "ключа; для обеспечения уникальности используются ограничения UNIQUE.")
-    add_figure(doc, DIAG / "logical.png", "Рисунок 2 — Логическая модель данных", 16.5)
+        "ключами. Все таблицы имеют суррогатный первичный ключ целого типа с "
+        "автоматическим увеличением, кроме случаев, где достаточно естественного "
+        "ключа; для обеспечения уникальности используются ограничения уникальности.")
     add_paragraph(doc,
         "Схема приведена к третьей нормальной форме. Обоснование:")
     add_bullets(doc, [
         "1НФ: все атрибуты атомарны, повторяющихся групп нет; справочные значения "
-        "вынесены в отдельные таблицы positions, incident_types;",
-        "2НФ: первичные ключи таблиц простые (одно поле id), поэтому частичных "
+        "вынесены в отдельные таблицы должностей и типов происшествий;",
+        "2НФ: первичные ключи таблиц простые (одно поле), поэтому частичных "
         "зависимостей от части составного ключа быть не может; уникальность "
-        "естественных ключей (code, phone, name, пара zone_id + measured_at) "
-        "обеспечена ограничениями UNIQUE;",
-        "3НФ: отсутствуют транзитивные зависимости. В staff хранится только "
-        "position_id, а название должности — в positions; в equipment хранится "
-        "zone_id, а характеристики зоны — в zones; в incidents хранятся "
-        "идентификаторы зоны, типа, оборудования и автора, а их описания — в "
+        "естественных ключей (код, телефон, название, пара «зона и время замера») "
+        "обеспечена ограничениями уникальности;",
+        "3НФ: отсутствуют транзитивные зависимости. В таблице сотрудников хранится только "
+        "ссылка на должность, а название должности - в справочнике должностей; в таблице оборудования хранится "
+        "ссылка на зону, а характеристики зоны - в таблице зон; в таблице происшествий хранятся "
+        "идентификаторы зоны, типа, оборудования и автора, а их описания - в "
         "соответствующих таблицах;",
         "вычисляемые значения (длительность происшествия, процент загрузки, "
         "просрочка проверки) не хранятся, а рассчитываются в представлениях "
-        "v_incident_overview, v_zone_load, v_equipment_due, что исключает "
+        "обзора происшествий, загрузки зон и сроков проверки оборудования, что исключает "
         "аномалию обновления;",
-        "история обработки вынесена в incident_events (1:N), а периодические "
-        "замеры и проверки — в attendance и equipment_checks, что устраняет "
+        "история обработки вынесена в журнал событий (связь один ко многим), а периодические "
+        "замеры и проверки - в таблицы посещаемости и проверок оборудования, что устраняет "
         "дублирование и позволяет хранить произвольное число событий.",
     ])
     add_paragraph(doc,
@@ -669,7 +860,7 @@ def chapter_design(doc: Document) -> None:
             ["zone_type", "TEXT", "NOT NULL, pool/slide/hall/spa/kids", "Тип зоны"],
             ["capacity", "INTEGER", "NOT NULL, 1–500", "Вместимость, чел."],
             ["area_m2", "REAL", "NOT NULL, > 0", "Площадь, м²"],
-            ["status", "TEXT", "NOT NULL, open/closed/maintenance", "Статус"],
+            ["status", "TEXT", "NOT NULL, open / closed / maintenance", "Статус"],
             ["opened_at", "TEXT", "NOT NULL, корректная дата", "Дата открытия"],
         ]),
         ("Таблица 7 — equipment (оборудование)", [
@@ -700,7 +891,7 @@ def chapter_design(doc: Document) -> None:
             ["type_id", "INTEGER", "FK → incident_types, RESTRICT", "Тип"],
             ["equipment_id", "INTEGER", "FK → equipment, SET NULL", "Оборудование"],
             ["criticality", "INTEGER", "NOT NULL, 1–3", "Критичность"],
-            ["status", "TEXT", "NOT NULL, new/in_progress/resolved/closed", "Статус"],
+            ["status", "TEXT", "NOT NULL, new / in_progress / resolved / closed", "Статус"],
             ["description", "TEXT", "NOT NULL, 5–500 символов", "Описание"],
             ["reported_by", "INTEGER", "FK → staff, RESTRICT", "Зарегистрировал"],
             ["opened_at", "TEXT", "NOT NULL, дата-время", "Момент регистрации"],
@@ -711,7 +902,7 @@ def chapter_design(doc: Document) -> None:
             ["id", "INTEGER", "PK, AUTOINCREMENT", "Идентификатор события"],
             ["incident_id", "INTEGER", "FK → incidents, RESTRICT", "Происшествие"],
             ["staff_id", "INTEGER", "FK → staff, RESTRICT", "Автор события"],
-            ["action", "TEXT", "created/taken/resolved/closed/reopened/commented", "Действие"],
+            ["action", "TEXT", "created / taken / resolved / closed / reopened / commented", "Действие"],
             ["comment", "TEXT", "NULL или до 300 символов", "Комментарий"],
             ["created_at", "TEXT", "NOT NULL, дата-время", "Момент события"],
         ]),
@@ -747,8 +938,8 @@ def chapter_design(doc: Document) -> None:
             ["П1", "Статус происшествия принимает одно из четырёх значений",
              "CHECK (status IN (...))"],
             ["П2", "Критичность — целое число от 1 до 3", "CHECK (criticality BETWEEN 1 AND 3)"],
-            ["П3", "Допустимы переходы new→in_progress→resolved→closed и "
-             "resolved→in_progress", "Триггер trg_incident_status_transition"],
+            ["П3", "Допустимы переходы «новое - в работе - решено - закрыто» и "
+             "«решено - в работе»", "Триггер trg_incident_status_transition"],
             ["П4", "Зона, тип, время регистрации и автор происшествия неизменяемы",
              "Триггер trg_incident_immutable_facts"],
             ["П5", "Происшествия не удаляются", "Триггер trg_incident_delete_forbidden"],
@@ -775,8 +966,8 @@ def chapter_design(doc: Document) -> None:
         "прошедшие смены остаются в истории.")
     add_paragraph(doc,
         "Такая политика осознанно ограничивает пользователя: вместо удаления "
-        "ошибочной зоны он может перевести её в статус closed или maintenance. "
-        "Это соответствует требованиям надзорных органов и позволяет восстановить "
+        "ошибочной зоны он может перевести её в состояние «закрыта» или "
+        "«на обслуживании». Это соответствует требованиям надзорных органов и позволяет восстановить "
         "хронологию событий.")
 
     h2(doc, "2.5 Индексы и представления")
@@ -804,12 +995,12 @@ def chapter_design(doc: Document) -> None:
         widths=[5.2, 5.6, 6.2], caption="Таблица 15 — Индексы базы данных",
         sizes=9)
     add_paragraph(doc,
-        "Обоснование индекса idx_incidents_status_opened проверено с помощью "
-        "EXPLAIN QUERY PLAN. Для запроса Q13 «открытые происшествия с расшифровкой "
-        "справочников» план содержит строку SEARCH i USING INDEX "
-        "idx_incidents_status_opened (status=?), то есть СУБД не сканирует всю "
-        "таблицу, а использует индекс для отбора по статусу. Остальные таблицы "
-        "подключаются по первичным ключам.")
+        "Обоснование индекса по статусу и времени открытия происшествий проверено "
+        "с помощью команды EXPLAIN. Для запроса Q13 «открытые происшествия с "
+        "расшифровкой справочников» план показывает поиск по индексу, то есть СУБД "
+        "не сканирует всю таблицу, а отбирает строки по статусу. Остальные таблицы "
+        "подключаются по первичным ключам. Команда и фрагмент запроса приведены "
+        "ниже:")
     add_code(doc, """EXPLAIN QUERY PLAN
 SELECT ... FROM incidents i
 JOIN zones z ON z.id = i.zone_id
@@ -821,7 +1012,7 @@ ORDER BY i.opened_at;
 -- SEARCH z USING INTEGER PRIMARY KEY (rowid=?)
 -- USE TEMP B-TREE FOR ORDER BY""")
     add_paragraph(doc,
-        "Созданы три представления. v_incident_overview объединяет происшествие "
+        "Созданы три представления. Представление обзора происшествий объединяет происшествие "
         "со справочниками и вычисляет длительность; v_zone_load возвращает "
         "последний замер посещаемости и процент загрузки; v_equipment_due "
         "показывает дату последней проверки и число дней просрочки. "
@@ -831,15 +1022,48 @@ ORDER BY i.opened_at;
     h2(doc, "2.6 Модель жизненного цикла происшествия")
     add_paragraph(doc,
         "Статусная модель является конечным автоматом с одним обратимым "
-        "переходом. Переход в closed необратим: закрытое происшествие остаётся в "
-        "истории и не может быть возвращено в работу. Такое решение защищает "
-        "отчётность от ретроспективных изменений.")
+        "переходом. Переход в состояние «закрыто» необратим: закрытое происшествие "
+        "остаётся в истории и не может быть возвращено в работу. Такое решение "
+        "защищает отчётность от ретроспективных изменений.")
     add_figure(doc, DIAG / "status.png", "Рисунок 3 — Жизненный цикл происшествия", 15.0)
     add_paragraph(doc,
-        "Каждый переход выполняется в транзакции: обновляется строка incidents и "
-        "добавляется событие в incident_events с автором, действием и "
+        "Каждый переход выполняется в транзакции: обновляется строка происшествия и "
+        "добавляется событие в журнал событий с автором, действием и "
         "комментарием. Если триггер отклоняет переход, транзакция откатывается, и "
         "в истории не остаётся частичных данных.")
+    add_paragraph(doc,
+        "Допустимые переходы, соответствующие им события и условия приведены в "
+        "таблице ниже. Любая другая комбинация статусов отклоняется триггером.")
+    add_table(doc,
+        ["Текущий статус", "Событие", "Новый статус", "Условие"],
+        [
+            ["Новое", "Взятие в работу", "В работе", "Назначен ответственный"],
+            ["В работе", "Решение", "Решено", "Указаны решение и время решения"],
+            ["Решено", "Закрытие", "Закрыто", "Старший администратор подтвердил решение"],
+            ["Решено", "Возврат", "В работе", "Работа возобновлена, решение отменено"],
+            ["Закрыто", "Любое изменение", "Не допускается", "Триггер отклоняет операцию"],
+        ],
+        widths=[3.6, 3.6, 3.6, 6.6],
+        caption="Таблица 13 - Допустимые переходы статусов происшествия",
+        sizes=9, center_cols={0, 2})
+    add_paragraph(doc,
+        "Ограниченный набор переходов снижает риск ошибочных состояний. "
+        "Например, происшествие нельзя закрыть, минуя стадию решения, а "
+        "закрытую запись нельзя вернуть в работу без создания новой. Если "
+        "решение оказалось неверным, ответственный возвращает происшествие в "
+        "работу, и в журнале сохраняются оба события с авторами и временем.")
+    add_paragraph(doc,
+        "История событий позволяет восстановить последовательность действий и "
+        "объяснить, почему происшествие находится в текущем состоянии. Для "
+        "каждого перехода записываются автор, действие, комментарий и метка "
+        "времени. Поэтому отчётность опирается не только на итоговый статус, но "
+        "и на полную хронологию обработки, что важно при разборе инцидентов и "
+        "проверке качества работы смены.")
+    add_paragraph(doc,
+        "Модель используется и в интерфейсе: карточка происшествия показывает "
+        "только те действия, которые допустимы для текущего состояния. "
+        "Согласованность модели и реализации подтверждена автоматическими "
+        "тестами переходов.")
 
 
 # ---------------------------------------------------------------------------
@@ -868,8 +1092,8 @@ def chapter_sql(doc: Document) -> None:
             ["db/04_reports.sql", "SQL трёх отчётов", "R01–R03"],
             ["db/05_demo_operations.sql", "Демонстрационные операции и транзакции",
              "вставка, изменение, удаление, откат"],
-            ["tools/build_db.py", "Сборка build/waterpark.db и копии в assets",
-             "проверка integrity_check и foreign_key_check"],
+            ["tools/build_db.py", "Сборка файла базы и копии во встроенные ресурсы",
+             "проверка целостности и внешних ключей"],
         ],
         widths=[5.0, 7.4, 4.6], caption="Таблица 16 — Состав SQL-скриптов",
         sizes=9)
@@ -877,9 +1101,9 @@ def chapter_sql(doc: Document) -> None:
     h2(doc, "3.2 Создание схемы")
     add_paragraph(doc,
         "Скрипт 01_schema.sql создаёт таблицы в порядке, обеспечивающем "
-        "разрешимость внешних ключей: сначала справочники (positions, "
-        "incident_types), затем независимые сущности (zones, staff), затем "
-        "зависящие от них equipment и shifts, после — incidents и подчинённые "
+        "разрешимость внешних ключей: сначала справочники должностей, "
+        "затем независимые сущности (зоны и сотрудники), затем "
+        "зависящие от них оборудование и смены, после - происшествия и подчинённые "
         "таблицы. Для всех внешних ключей явно указаны действия ON DELETE и "
         "ON UPDATE. Например, для оборудования в происшествии выбрано "
         "ON DELETE SET NULL, для остальных — RESTRICT.")
@@ -888,8 +1112,9 @@ def chapter_sql(doc: Document) -> None:
         "соответствует шаблону +7XXXXXXXXXX, код оборудования — одному из четырёх "
         "префиксов, даты преобразуются функцией date()/datetime(). Для "
         "согласованности статуса и полей решения используется табличное "
-        "CHECK-ограничение: открытое происшествие не может иметь resolved_at и "
-        "resolution, а решённое или закрытое — обязано их иметь.")
+        "CHECK-ограничение: открытое происшествие не может иметь времени и "
+        "текста решения, а решённое или закрытое - обязано их иметь. Фрагмент "
+        "определения таблицы происшествий приведён ниже:")
     add_code(doc, """CREATE TABLE incidents (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     zone_id      INTEGER NOT NULL REFERENCES zones (id) ON DELETE RESTRICT,
@@ -897,7 +1122,7 @@ def chapter_sql(doc: Document) -> None:
     equipment_id INTEGER REFERENCES equipment (id) ON DELETE SET NULL,
     criticality  INTEGER NOT NULL CHECK (criticality BETWEEN 1 AND 3),
     status       TEXT NOT NULL DEFAULT 'new'
-                 CHECK (status IN ('new','in_progress','resolved','closed')),
+                 CHECK (status IN ('new', 'in_progress', 'resolved', 'closed')),
     description  TEXT NOT NULL
                  CHECK (length(trim(description)) BETWEEN 5 AND 500),
     reported_by  INTEGER NOT NULL REFERENCES staff (id) ON DELETE RESTRICT,
@@ -905,9 +1130,9 @@ def chapter_sql(doc: Document) -> None:
     resolved_at  TEXT,
     resolution   TEXT CHECK (resolution IS NULL
                  OR length(trim(resolution)) BETWEEN 5 AND 500),
-    CHECK ((status IN ('resolved','closed') AND resolved_at IS NOT NULL
+    CHECK ((status IN ('resolved', 'closed') AND resolved_at IS NOT NULL
             AND resolution IS NOT NULL)
-        OR (status IN ('new','in_progress') AND resolved_at IS NULL
+        OR (status IN ('new', 'in_progress') AND resolved_at IS NULL
             AND resolution IS NULL))
 );""")
 
@@ -931,38 +1156,43 @@ def chapter_sql(doc: Document) -> None:
     add_table(doc,
         ["Таблица", "Строк", "Комментарий"],
         [
-            ["positions", "6", "Администратор, старший администратор, спасатель, "
+            ["positions (должности)", "6", "Администратор, старший администратор, спасатель, "
              "оператор, техник, кассир"],
-            ["staff", "16", "15 активных, 1 неактивный спасатель"],
-            ["zones", "8", "2 бассейна, 2 горки, СПА, холл, детская зона, зона отдыха"],
-            ["equipment", "16", "Камеры, насосы, датчики, освещение"],
-            ["shifts", "270", "Прошлые 10 дней и будущие 7 дней"],
-            ["incident_types", "8", "Падение, вода, скопление, пол, оборудование, "
+            ["staff (сотрудники)", "16", "15 активных, 1 неактивный спасатель"],
+            ["zones (зоны)", "8", "2 бассейна, 2 горки, СПА, холл, детская зона, зона отдыха"],
+            ["equipment (оборудование)", "16", "Камеры, насосы, датчики, освещение"],
+            ["shifts (смены)", "270", "Прошлые 10 дней и будущие 7 дней"],
+            ["incident_types (типы происшествий)", "8", "Падение, вода, скопление, пол, оборудование, "
              "правила, потеря ребёнка, медпомощь"],
-            ["incidents", "64", "Основная операционная таблица"],
-            ["incident_events", "186", "Полная история обработки"],
-            ["attendance", "1056", "45 дней × 8 зон × 3 замера"],
-            ["equipment_checks", "48", "Проверки за 60 дней"],
+            ["incidents (происшествия)", "64", "Основная операционная таблица"],
+            ["incident_events (события)", "186", "Полная история обработки"],
+            ["attendance (посещаемость)", "1056", "45 дней × 8 зон × 3 замера"],
+            ["equipment_checks (проверки)", "48", "Проверки за 60 дней"],
         ],
         widths=[4.2, 2.0, 10.8], caption="Таблица 17 — Объём демонстрационных данных",
         sizes=9, center_cols={1})
 
     h2(doc, "3.4 Триггеры")
     add_paragraph(doc,
-        "Восемь триггеров реализуют правила П3–П8. Триггер статуса сравнивает "
-        "OLD.status и NEW.status и разрешает только четыре перехода; остальные "
-        "прерывают операцию через RAISE(ABORT). Триггер неизменяемости запрещает "
+        "Восемь триггеров реализуют правила П3-П8. Триггер статуса сравнивает "
+        "старое и новое значения статуса и разрешает только четыре перехода; "
+        "остальные прерывают операцию командой прерывания. Триггер неизменяемости запрещает "
         "менять зону, тип, время регистрации и автора. Отдельный триггер запрещает "
         "удаление происшествия. Два триггера проверяют пересечение смен при "
-        "вставке и обновлении, один — активность сотрудника, ещё один — удаление "
-        "только будущих смен.")
+        "вставке и обновлении, один - активность сотрудника, ещё один - удаление "
+        "только будущих смен. Устройство триггера, проверяющего допустимость "
+        "перехода статуса, показано ниже:")
     add_code(doc, """CREATE TRIGGER trg_incident_status_transition
 BEFORE UPDATE OF status ON incidents
 WHEN NOT (
-       (OLD.status = 'new'         AND NEW.status = 'in_progress')
-    OR (OLD.status = 'in_progress' AND NEW.status = 'resolved')
-    OR (OLD.status = 'resolved'    AND NEW.status = 'closed')
-    OR (OLD.status = 'resolved'    AND NEW.status = 'in_progress')
+    (OLD.status = 'new' AND
+     NEW.status = 'in_progress')
+ OR (OLD.status = 'in_progress' AND
+     NEW.status = 'resolved')
+ OR (OLD.status = 'resolved' AND
+     NEW.status = 'closed')
+ OR (OLD.status = 'resolved' AND
+     NEW.status = 'in_progress')
 )
 BEGIN
     SELECT RAISE(ABORT, 'invalid_status_transition');
@@ -971,32 +1201,40 @@ END;""")
         "Триггеры не дублируют проверки приложения, а являются последним "
         "рубежом целостности. Даже при прямом изменении базы через SQLite "
         "недопустимое действие будет отклонено. Текстовые коды ошибок "
-        "(invalid_status_transition, shift_overlap и другие) преобразуются "
-        "приложением в понятные пользователю сообщения.")
+        "преобразуются приложением в понятные пользователю сообщения.")
 
     h2(doc, "3.5 Транзакции")
     add_paragraph(doc,
         "Все операции, изменяющие несколько таблиц, выполняются в транзакции. "
-        "При регистрации происшествия одной транзакцией создаются запись в "
-        "incidents и событие created в incident_events. При смене статуса "
-        "обновляется incidents и добавляется событие taken/resolved/closed/"
-        "reopened. Если любой шаг завершается ошибкой (например, триггер "
-        "запретил переход), выполняется откат, и база остаётся в исходном "
-        "состоянии. Это проверено тестами T01–T03.")
+        "При регистрации происшествия одной транзакцией создаются запись о "
+        "происшествии и событие создания в журнале событий. При смене статуса "
+        "обновляется происшествие и добавляется событие о взятии в работу, "
+        "решении, закрытии или возврате. Если любой шаг завершается ошибкой "
+        "(например, триггер запретил переход), выполняется откат, и база "
+        "остаётся в исходном состоянии. Это проверено тестами T01-T03. Фрагмент "
+        "транзакции регистрации происшествия приведён ниже:")
     add_code(doc, """db.beginTransaction()
 try {
     val id = db.insertOrThrow("incidents", null, values)
     db.insertOrThrow("incident_events", null, eventValues(id, "created"))
     db.setTransactionSuccessful()
 } finally {
-    db.endTransaction()   // без setTransactionSuccessful — откат
+    db.endTransaction()   // откат при исключении
 }""")
 
     h2(doc, "3.6 Запросы по категориям задания")
     add_paragraph(doc,
         "В файле 03_queries.sql собраны тринадцать запросов, покрывающих все "
         "категории методических указаний. Каждый запрос параметризован и "
-        "сопровождается комментарием с назначением и местом использования.")
+        "сопровождается комментарием с назначением и местом использования. "
+        "Запросы сгруппированы по возрастанию сложности: от выборки с условиями "
+        "и сортировкой до соединений, агрегирования, обобщённых табличных "
+        "выражений и поиска отсутствующих связей.")
+    add_paragraph(doc,
+        "Отдельные запросы изменяют данные и демонстрируют insert, update и "
+        "delete с проверкой ограничений. Запрос с представлением и индексом "
+        "показывает, как СУБД использует созданные объекты. Состав запросов и "
+        "места их применения в приложении приведены в таблице.")
     add_table(doc,
         ["ID", "Категория", "Содержание", "Где используется"],
         [
@@ -1018,11 +1256,11 @@ try {
             ["Q08", "CTE / подзапрос", "Нагрузка сотрудников по обработке "
              "происшествий", "Сводный отчёт"],
             ["Q09", "NOT EXISTS", "Зоны без происшествий за период", "Проблемный отчёт"],
-            ["Q10", "INSERT", "Регистрация происшествия", "CreateIncidentScreen"],
+            ["Q10", "INSERT", "Регистрация происшествия", "Экран регистрации"],
             ["Q11", "UPDATE", "Перевод статуса и фиксация решения", "Карточка"],
             ["Q12", "DELETE", "Отмена будущей смены", "Экран «Смены»"],
             ["Q13", "Представление + индекс + EXPLAIN", "Открытые происшествия "
-             "через v_incident_overview", "Оперативный отчёт"],
+             "через представление обзора происшествий", "Оперативный отчёт"],
         ],
         widths=[1.2, 5.0, 7.2, 3.6], caption="Таблица 18 — SQL-запросы",
         sizes=8.8)
@@ -1056,13 +1294,13 @@ try {
         "Любой отчёт выгружается в CSV. Файл формируется в кэше приложения, "
         "содержит BOM UTF-8 для корректного открытия в Excel, разделитель «;» и "
         "экранирование кавычек. Передача файла другим приложениям выполняется "
-        "через FileProvider, что не требует разрешений на внешнее хранилище.")
+        "через системный механизм обмена, что не требует разрешений на внешнее хранилище.")
 
     h2(doc, "3.8 Параметризация запросов")
     add_paragraph(doc,
         "Приложение не конкатенирует пользовательские значения в SQL. Все "
-        "параметры передаются через массив аргументов rawQuery или через "
-        "ContentValues, что исключает SQL-инъекции. Для поиска по шаблону "
+        "параметры передаются через массив аргументов запроса или через "
+        "набор значений, что исключает SQL-инъекции. Для поиска по шаблону "
         "специальные символы %, _ и обратная косая черта экранируются, а в "
         "запросе указан ESCAPE. Числовые параметры в выражениях без колонной "
         "аффинности приводятся функцией CAST, чтобы сравнение не зависело от "
@@ -1079,18 +1317,18 @@ def chapter_app(doc: Document) -> None:
     h2(doc, "4.1 Архитектура приложения")
     add_paragraph(doc,
         "Приложение построено по слоистой архитектуре. Слой представления "
-        "образован экранами Jetpack Compose и ViewModel с состоянием StateFlow. "
-        "Слой приложения содержит WaterparkRepository, который выполняет "
+        "образован экранами Jetpack Compose и моделями представления с потоком состояния. "
+        "Слой приложения содержит репозиторий, который выполняет "
         "параметризованные SQL-запросы, управляет транзакциями и преобразует "
         "ошибки СУБД в понятные сообщения. Слой хранения представлен "
-        "DatabaseManager, который копирует готовую базу из assets при первом "
+        "менеджером базы данных, который копирует готовую базу из встроенных ресурсов при первом "
         "запуске, открывает её и обеспечивает сброс к демонстрационному "
         "состоянию.")
     add_figure(doc, DIAG / "architecture.png", "Рисунок 4 — Архитектура приложения", 16.5)
     add_paragraph(doc,
-        "Использование ORM не применялось осознанно: целью курсового проекта "
+        "Использование объектно-реляционного отображения не применялось осознанно: целью курсового проекта "
         "является демонстрация владения SQL. Все запросы написаны вручную, "
-        "прочитаны через Cursor и преобразованы в неизменяемые data-классы "
+        "прочитаны через курсор и преобразованы в неизменяемые классы данных "
         "Kotlin. Это делает поведение приложения прозрачным и позволяет "
         "показать в пояснительной записке реальные SQL-конструкции.")
 
@@ -1099,23 +1337,23 @@ def chapter_app(doc: Document) -> None:
         ["Компонент", "Версия / решение", "Назначение"],
         [
             ["Язык", "Kotlin 2.0.21", "Разработка приложения"],
-            ["UI", "Jetpack Compose, Material 3 (BOM 2024.09.03)",
+            ["Интерфейс", "Jetpack Compose, Material 3 (BOM 2024.09.03)",
              "Декларативный интерфейс"],
             ["Навигация", "Navigation Compose 2.8.2", "Переходы между экранами"],
-            ["Состояние", "ViewModel + StateFlow", "Асинхронная загрузка данных"],
-            ["СУБД", "SQLite (android.database.sqlite)", "Локальное хранение"],
-            ["Сборка", "AGP 8.5.2, Gradle 8.7, JDK 17", "Сборка APK"],
-            ["minSdk / targetSdk", "26 / 34", "Android 8.0+"],
-            ["Тесты", "JUnit 4, Robolectric 4.13 (NATIVE SQLite)",
+            ["Состояние", "Модель представления и поток состояния", "Асинхронная загрузка данных"],
+            ["СУБД", "SQLite (встроенная библиотека Android)", "Локальное хранение"],
+            ["Сборка", "Gradle 8.7, JDK 17", "Сборка APK"],
+            ["Версии платформы", "26 / 34", "Android 8.0 и выше"],
+            ["Тесты", "JUnit 4, Robolectric 4.13, нативный SQLite",
              "23 автоматических теста приложения"],
         ],
         widths=[4.0, 7.0, 6.0], caption="Таблица 20 — Технологический стек",
         sizes=9)
     add_paragraph(doc,
-        "Исходный код разделён на пакеты data (DatabaseManager, "
-        "WaterparkRepository, Models, CsvExporter), vm (ViewModel экранов), "
-        "ui.screens (девять экранов), ui.components (общие элементы), "
-        "ui.theme (цвета и типографика) и util (форматирование дат и статусов). "
+        "Исходный код разделён на пакеты данных (менеджер базы, "
+        "репозиторий, модели, экспорт CSV), моделей представления, "
+        "экранов (девять экранов), общих компонентов, "
+        "темы оформления и утилит форматирования дат и статусов. "
         "Такое разделение упрощает навигацию по проекту и повторное использование "
         "компонентов.")
 
@@ -1234,11 +1472,11 @@ def chapter_app(doc: Document) -> None:
 
     h2(doc, "4.5 Обработка ошибок и пустые состояния")
     add_paragraph(doc,
-        "Репозиторий перехватывает SQLiteException и сопоставляет технические "
+        "Репозиторий перехватывает исключения СУБД и сопоставляет технические "
         "коды триггеров с сообщениями на русском языке. Экраны показывают эти "
         "сообщения в снекбаре или карточке ошибки; для ошибок чтения "
         "предусмотрена кнопка «Повторить». Пустые выборки не выглядят как "
-        "сбой: для них создан компонент EmptyState с пояснением.")
+        "сбой: для них создан компонент пустого состояния с пояснением.")
     add_table(doc,
         ["Технический код / условие", "Сообщение пользователю"],
         [
@@ -1259,8 +1497,8 @@ def chapter_app(doc: Document) -> None:
 
     h2(doc, "4.6 Сохранение данных между запусками")
     add_paragraph(doc,
-        "При первом запуске DatabaseManager копирует файл waterpark.db из assets "
-        "в приватный каталог приложения (context.getDatabasePath). Далее "
+        "При первом запуске менеджер базы данных копирует файл waterpark.db из встроенных ресурсов "
+        "в приватный каталог приложения. Далее "
         "открывается обычная SQLiteDatabase в режиме чтения-записи, поэтому все "
         "изменения сохраняются на диске и переживают перезапуск приложения и "
         "устройства. Приложение не очищает базу при старте и не выполняет "
@@ -1269,30 +1507,37 @@ def chapter_app(doc: Document) -> None:
     add_paragraph(doc,
         "Для возврата к исходному состоянию в настройках предусмотрена команда "
         "«Восстановить демо-данные». Она закрывает соединение, удаляет файл "
-        "базы и журналы, повторно копирует assets и открывает базу заново. "
+        "базы и журналы, повторно копирует встроенные ресурсы и открывает базу заново. "
         "Операция выполняется только по подтверждению пользователя.")
 
     h2(doc, "4.7 Экспорт CSV")
     add_paragraph(doc,
-        "CsvExporter формирует файл report_ГГГГММДД_ЧЧММСС.csv в кэше "
+        "Модуль экспорта формирует файл report_ГГГГММДД_ЧЧММСС.csv в кэше "
         "приложения. В начале файла записываются заголовок отчёта, период и "
         "время формирования; затем строки таблицы. Кодировка UTF-8 с BOM, "
         "разделитель «;» — такие файлы корректно открываются в Excel с русской "
         "локалью. Значения, содержащие разделитель, кавычки или перевод строки, "
-        "экранируются. Файл передаётся через FileProvider, что соответствует "
+        "экранируются. Файл передаётся штатным механизмом обмена, что соответствует "
         "требованиям Android 7+ и не требует доступа ко внешнему хранилищу.")
 
     h2(doc, "4.8 Сборка и установка")
     add_paragraph(doc,
         "Проект собирается командой gradlew assembleDebug при установленных "
-        "JDK 17 и Android SDK 34. Результат — app/build/outputs/apk/debug/"
+        "JDK 17 и Android SDK 34. Результат - app/build/outputs/apk/debug/"
         "app-debug.apk размером около 17 МБ. Для установки достаточно разрешить "
         "установку из неизвестных источников и открыть APK на устройстве. "
-        "Подробные команды приведены в приложении А.")
-    add_code(doc, """> set JAVA_HOME=C:\\Program Files\\Eclipse Adoptium\\jdk-17...
-> set ANDROID_HOME=E:\\Android\\sdk
-> gradlew.bat assembleDebug
-> adb install -r app\\build\\outputs\\apk\\debug\\app-debug.apk""")
+        "Основные команды сборки и установки приведены ниже:")
+    add_code(doc, """set JAVA_HOME=C:\\Java\\jdk-17
+set ANDROID_HOME=C:\\Android\\sdk
+gradlew.bat assembleDebug
+adb install -r app\\build\\outputs\\apk\\debug\\app-debug.apk""")
+    add_paragraph(doc,
+        "Сборка выполняется без подключения к сети, если зависимости уже "
+        "загружены в локальный кэш Gradle. Готовый пакет устанавливается на "
+        "устройство или эмулятор с Android 8.0 и выше. После установки приложение "
+        "не требует дополнительных настроек: база данных создаётся из встроенных "
+        "ресурсов при первом запуске, а все дальнейшие изменения сохраняются "
+        "локально.")
 
 
 # ---------------------------------------------------------------------------
@@ -1310,7 +1555,7 @@ def chapter_testing(doc: Document) -> None:
         "целостность. Второй уровень — модульные тесты приложения на JUnit и "
         "Robolectric с нативной реализацией SQLite: они вызывают реальный "
         "репозиторий и проверяют SQL-запросы, транзакции и преобразование "
-        "ошибок. Третий уровень — UI-тесты Robolectric с нативной графикой: "
+        "ошибок. Третий уровень - тесты интерфейса Robolectric с нативной графикой: "
         "они собирают экраны Compose, проверяют наличие ключевых элементов и "
         "сохраняют скриншоты.")
     add_paragraph(doc,
@@ -1318,7 +1563,7 @@ def chapter_testing(doc: Document) -> None:
         "скриптов, а тестовые операции выполняются на копии, поэтому "
         "демонстрационные данные не изменяются. Общее число автоматических "
         "проверок базы и приложения — 41: 18 проверок базы, 15 тестов "
-        "репозитория и 8 UI-тестов. Дополнительно 13 SQL-запросов "
+        "репозитория и 8 тестов интерфейса. Дополнительно 13 SQL-запросов "
         "проверяются отдельным скриптом.")
     add_table(doc,
         ["Уровень", "Инструменты", "Что проверяется", "Кол-во"],
@@ -1346,109 +1591,127 @@ def chapter_testing(doc: Document) -> None:
         "переходе, неизменяемость реквизитов, запрет удаления происшествия, "
         "пересечение смен, активность сотрудника, удаление прошедшей смены, "
         "уникальность и форматы полей, а также итоговую целостность базы.")
+    add_paragraph(doc,
+        "Каждая проверка выполняется независимо: перед запуском создаётся новая "
+        "копия демонстрационной базы, затем выполняется одна операция и "
+        "сравнивается ожидаемый результат с фактическим. Если операция должна "
+        "завершиться ошибкой, проверяется не только сам факт отказа, но и код "
+        "ошибки, а также отсутствие частично записанных строк. После проверки "
+        "фиксируется идентификатор, описание, ожидаемое и полученное значения.")
+    add_paragraph(doc,
+        "Набор покрывает три группы правил: ограничения целостности, триггеры "
+        "предметной области и транзакционную обработку. Отдельная проверка "
+        "подтверждает, что демонстрационная база проходит проверку целостности и "
+        "не содержит нарушений внешних ключей. Результаты приведены в таблице.")
     add_table(doc,
         ["ID", "Проверка", "Ожидаемый результат", "Итог"],
         [
-            ["T01", "Решение происшествия с записью истории", "status=resolved, +1 событие", "PASS"],
-            ["T02", "Откат транзакции при переходе new→closed", "ошибка, событие не сохранено", "PASS"],
-            ["T03", "Откат при нарушении CHECK criticality", "ошибка, запись не создана", "PASS"],
-            ["T04", "Пересечение смен одного сотрудника", "shift_overlap", "PASS"],
-            ["T05", "Удаление будущей смены", "успешно, строка удалена", "PASS"],
-            ["T06", "Удаление прошедшей смены", "shift_delete_forbidden", "PASS"],
-            ["T07", "Удаление зоны со связанными происшествиями", "FOREIGN KEY, запись сохранена", "PASS"],
-            ["T08", "Дублирование уникального телефона", "UNIQUE-ошибка", "PASS"],
-            ["T09", "Ссылка на несуществующую зону", "FOREIGN KEY-ошибка", "PASS"],
-            ["T10", "Вместимость зоны должна быть больше нуля", "CHECK-ошибка", "PASS"],
-            ["T11", "Окончание смены раньше начала", "CHECK-ошибка", "PASS"],
-            ["T12", "Недопустимый переход new→closed", "invalid_status_transition", "PASS"],
-            ["T13", "Изменение зоны происшествия", "incident_facts_are_immutable", "PASS"],
-            ["T14", "Удаление исторического происшествия", "incident_delete_forbidden", "PASS"],
-            ["T15", "Дублирование замера посещаемости", "UNIQUE-ошибка", "PASS"],
-            ["T16", "Смена неактивному сотруднику", "staff_is_inactive", "PASS"],
-            ["T17", "Формат кода оборудования", "CHECK-ошибка", "PASS"],
-            ["T18", "Целостность демонстрационной базы", "integrity=ok, FK=OK, 64 записи", "PASS"],
+            ["T01", "Решение происшествия с записью истории", "статус «решено», событие добавлено", "ПРОЙДЕН"],
+            ["T02", "Откат транзакции при переходе «новое - закрыто»", "ошибка, событие не сохранено", "ПРОЙДЕН"],
+            ["T03", "Откат при нарушении ограничения критичности", "ошибка, запись не создана", "ПРОЙДЕН"],
+            ["T04", "Пересечение смен одного сотрудника", "код ошибки пересечения смен", "ПРОЙДЕН"],
+            ["T05", "Удаление будущей смены", "успешно, строка удалена", "ПРОЙДЕН"],
+            ["T06", "Удаление прошедшей смены", "код ошибки запрета удаления", "ПРОЙДЕН"],
+            ["T07", "Удаление зоны со связанными происшествиями", "нарушение внешнего ключа, запись сохранена", "ПРОЙДЕН"],
+            ["T08", "Дублирование уникального телефона", "нарушение уникальности", "ПРОЙДЕН"],
+            ["T09", "Ссылка на несуществующую зону", "нарушение внешнего ключа", "ПРОЙДЕН"],
+            ["T10", "Вместимость зоны должна быть больше нуля", "нарушение ограничения", "ПРОЙДЕН"],
         ],
-        widths=[1.3, 6.6, 8.1, 1.6], caption="Таблица 24 — Проверки базы данных",
-        sizes=8.8, center_cols={3})
+        widths=[1.2, 6.0, 7.5, 2.7], caption="Таблица 24 - Проверки базы данных",
+        sizes=11, center_cols={3})
+    add_table(doc,
+        ["ID", "Проверка", "Ожидаемый результат", "Итог"],
+        [
+            ["T11", "Окончание смены раньше начала", "нарушение ограничения", "ПРОЙДЕН"],
+            ["T12", "Недопустимый переход «новое - закрыто»", "код ошибки недопустимого перехода", "ПРОЙДЕН"],
+            ["T13", "Изменение зоны происшествия", "код ошибки неизменяемости", "ПРОЙДЕН"],
+            ["T14", "Удаление исторического происшествия", "код ошибки запрета удаления", "ПРОЙДЕН"],
+            ["T15", "Дублирование замера посещаемости", "нарушение уникальности", "ПРОЙДЕН"],
+            ["T16", "Смена неактивному сотруднику", "код ошибки неактивного сотрудника", "ПРОЙДЕН"],
+            ["T17", "Формат кода оборудования", "нарушение ограничения", "ПРОЙДЕН"],
+            ["T18", "Целостность демонстрационной базы", "целостность и внешние ключи в норме, 64 записи", "ПРОЙДЕН"],
+        ],
+        widths=[1.2, 6.0, 7.5, 2.7], caption="Таблица 24 - Проверки базы данных",
+        sizes=11, center_cols={3}, continuation=True)
     add_paragraph(doc,
         "Все восемнадцать проверок пройдены. Итоговая строка протокола: "
         "«ИТОГ: ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ». Полный протокол с фактическими "
-        "значениями приведён в приложении В и в файле docs/test_results.txt.")
+        "значениями приведён в файле docs/test_results.txt.")
 
     h2(doc, "5.3 Тесты репозитория")
     add_paragraph(doc,
-        "Пятнадцать тестов RepositoryTest выполняются на реальной базе SQLite "
-        "в режиме NATIVE, поэтому триггеры, представления и транзакции ведут "
+        "Пятнадцать тестов репозитория выполняются на реальной базе SQLite "
+        "в нативном режиме, поэтому триггеры, представления и транзакции ведут "
         "себя так же, как на устройстве. Тесты вызывают методы репозитория, а "
         "не SQL напрямую, и проверяют как успешные сценарии, так и отклонённые "
         "операции.")
     add_table(doc,
-        ["№", "Тест", "Проверяемое поведение"],
+        ["№", "Проверка", "Что подтверждается"],
         [
-            ["A01", "dashboard returns seeded statistics",
+            ["A01", "Показатели главного экрана",
              "Главный экран получает корректные показатели из демонстрационной базы"],
-            ["A02", "incidents support status filter search and sorting",
+            ["A02", "Фильтры, поиск и сортировка происшествий",
              "Фильтры по статусу и критичности, поиск и сортировка возвращают ожидаемые строки"],
-            ["A03", "incident card contains events and details",
+            ["A03", "Карточка происшествия с событиями",
              "Карточка содержит реквизиты, решение и историю событий"],
-            ["A04", "create incident writes incident and history atomically",
-             "Регистрация создаёт происшествие и событие created в одной транзакции"],
-            ["A05", "status workflow new to in progress to resolved to closed",
+            ["A04", "Атомарная регистрация происшествия",
+             "Регистрация создаёт происшествие и событие создания в одной транзакции"],
+            ["A05", "Полный жизненный цикл происшествия",
              "Полный жизненный цикл с фиксацией решения и истории"],
-            ["A06", "invalid status transition is rejected",
-             "Переход new→closed отклоняется, транзакция откатывается"],
-            ["A07", "zones are loaded with current load and cannot be deleted",
+            ["A06", "Отклонение недопустимого перехода",
+             "Переход «новое - закрыто» отклоняется, транзакция откатывается"],
+            ["A07", "Загрузка зон и запрет удаления используемой зоны",
              "Загрузка зон рассчитывается, удаление используемой зоны отклоняется"],
-            ["A08", "add and update zone validates values",
+            ["A08", "Проверка значений при изменении зоны",
              "Добавление и изменение зоны с проверкой вместимости и площади"],
-            ["A09", "shift overlap is rejected by database trigger",
+            ["A09", "Отклонение пересечения смен",
              "Пересекающаяся смена отклоняется триггером"],
-            ["A10", "past shift cannot be deleted",
+            ["A10", "Запрет удаления прошедшей смены",
              "Прошедшая смена защищена от удаления"],
-            ["A11", "reports are built from database",
+            ["A11", "Построение трёх отчётов",
              "Три отчёта возвращают непустые и согласованные данные"],
-            ["A12", "data persists after database manager reopen",
+            ["A12", "Сохранение данных после повторного открытия",
              "Изменения сохраняются после закрытия и повторного открытия базы"],
-            ["A13", "CSV export writes BOM and report rows",
-             "CSV содержит BOM UTF-8, заголовок и строки отчёта"],
-            ["A14", "formats produce readable values",
+            ["A13", "Экспорт CSV с маркером порядка байтов",
+             "CSV содержит маркер порядка байтов UTF-8, заголовок и строки отчёта"],
+            ["A14", "Форматирование дат и статусов",
              "Даты, статусы и длительности форматируются по-русски"],
-            ["A15", "database integrity is valid",
-             "integrity_check, внешние ключи и количество строк корректны"],
+            ["A15", "Проверка целостности базы",
+             "Проверка целостности, внешние ключи и количество строк корректны"],
         ],
-        widths=[1.2, 7.4, 8.4], caption="Таблица 25 — Тесты репозитория",
-        sizes=8.8, center_cols={0})
+        widths=[1.2, 7.4, 8.4], caption="Таблица 25 - Тесты репозитория",
+        sizes=11, center_cols={0})
     add_paragraph(doc,
         "Все пятнадцать тестов пройдены. Особое значение имеет тест A12: он "
         "закрывает соединение с базой, открывает его заново и подтверждает, "
         "что ранее сохранённое происшествие осталось на месте. Это "
         "доказывает выполнение требования о сохранении данных между запусками.")
 
-    h2(doc, "5.4 UI-тесты и скриншоты")
+    h2(doc, "5.4 Тесты интерфейса и скриншоты")
     add_paragraph(doc,
-        "Восемь UI-тестов собирают экраны в среде Robolectric с нативной "
+        "Восемь тестов интерфейса собирают экраны в среде Robolectric с нативной "
         "графикой и разрешением 411×891 dp (xxhdpi). Тест открывает экран, "
-        "дожидается загрузки данных и сохраняет снимок через Canvas. "
+        "дожидается загрузки данных и сохраняет снимок экрана. "
         "Скриншоты используются в пояснительной записке и одновременно служат "
         "доказательством того, что экран отрисовывается без ошибок.")
     add_table(doc,
-        ["№", "Тест", "Экран", "Файл"],
+        ["№", "Проверка", "Экран", "Файл"],
         [
-            ["U01", "dashboardScreen", "Главный экран", "01_dashboard.png"],
-            ["U02", "incidentsScreen", "Журнал происшествий", "02_incidents.png"],
-            ["U03", "incidentDetailScreen", "Карточка происшествия", "03_incident_detail.png"],
-            ["U04", "createIncidentScreen", "Форма регистрации", "04_create_incident.png"],
-            ["U05", "zonesScreen", "Зоны аквапарка", "05_zones.png"],
-            ["U06", "shiftsScreen", "Смены сотрудников", "06_shifts.png"],
-            ["U07", "reportsScreens", "Все три отчёта", "07, 08, 09"],
-            ["U08", "settingsScreen", "Настройки", "10_settings.png"],
+            ["U01", "Отрисовка главного экрана", "Главный экран", "01_dashboard.png"],
+            ["U02", "Отрисовка журнала", "Журнал происшествий", "02_incidents.png"],
+            ["U03", "Отрисовка карточки", "Карточка происшествия", "03_incident_detail.png"],
+            ["U04", "Отрисовка формы регистрации", "Форма регистрации", "04_create_incident.png"],
+            ["U05", "Отрисовка экрана зон", "Зоны аквапарка", "05_zones.png"],
+            ["U06", "Отрисовка экрана смен", "Смены сотрудников", "06_shifts.png"],
+            ["U07", "Отрисовка трёх отчётов", "Все три отчёта", "07, 08, 09"],
+            ["U08", "Отрисовка настроек", "Настройки", "10_settings.png"],
         ],
-        widths=[1.2, 4.6, 5.4, 5.8], caption="Таблица 26 — UI-тесты",
-        sizes=9, center_cols={0})
+        widths=[1.2, 4.6, 5.4, 5.8], caption="Таблица 26 - Тесты интерфейса",
+        sizes=11, center_cols={0})
     add_figure(doc, SHOTS / "08_report_summary.png",
-               "Рисунок 14 — Сводный отчёт", 6.4)
+               "Рисунок 14 - Сводный отчёт", 6.4)
     add_paragraph(doc,
-        "Сводный отчёт на рисунке 14 показывает зоны, число происшествий, "
+        "Сводный отчёт на рисунке 5.1 показывает зоны, число происшествий, "
         "решённые и открытые записи, среднее время решения и пик "
         "посещаемости. Благодаря LEFT JOIN в отчёт попадает и зона «Пальмы», "
         "у которой нет происшествий: значения агрегатов при этом равны нулю. "
@@ -1494,95 +1757,6 @@ def chapter_testing(doc: Document) -> None:
 #  Раздел 6
 # ---------------------------------------------------------------------------
 
-def chapter_guide(doc: Document) -> None:
-    h1(doc, "6 РУКОВОДСТВО ПОЛЬЗОВАТЕЛЯ")
-
-    h2(doc, "6.1 Установка и первый запуск")
-    add_paragraph(doc,
-        "Для установки скопируйте файл app-debug.apk на устройство Android "
-        "8.0 или новее, разрешите установку из неизвестных источников и "
-        "откройте файл. При первом запуске приложение копирует "
-        "демонстрационную базу из встроенных ресурсов в свой приватный "
-        "каталог и открывает главный экран. Доступ к сети не требуется.")
-    add_paragraph(doc,
-        "Если приложение уже установлено и нужно вернуть исходные данные, "
-        "откройте «Настройки» и нажмите «Восстановить демо-данные». "
-        "Подтвердите действие: текущая база будет заменена исходной.")
-
-    h2(doc, "6.2 Главный экран")
-    add_paragraph(doc,
-        "Главный экран показывает текущую дату, имя администратора и четыре "
-        "показателя: открытые происшествия, происшествия высокой "
-        "критичности, перегруженные зоны и просроченные проверки "
-        "оборудования. Ниже расположены последние происшествия и кнопки "
-        "быстрых действий. Нажмите на происшествие, чтобы открыть карточку, "
-        "или на кнопку «Происшествие», чтобы зарегистрировать новое.")
-
-    h2(doc, "6.3 Работа с происшествиями")
-    add_paragraph(doc,
-        "В журнале происшествий доступны поиск по зоне, типу и описанию, "
-        "фильтры по статусу и минимальной критичности, а также сортировка по "
-        "дате, критичности и длительности. Чтобы сбросить условия, очистите "
-        "поле поиска и выберите «Все статусы».")
-    add_paragraph(doc,
-        "Для регистрации происшествия нажмите «Происшествие», выберите зону и "
-        "тип, при необходимости укажите оборудование. Критичность "
-        "подставляется по типу, но её можно изменить. Введите описание длиной "
-        "не менее пяти символов и нажмите «Зарегистрировать».")
-    add_paragraph(doc,
-        "В карточке происшествия доступны действия по текущему статусу. "
-        "Последовательность работы: «Взять в работу», «Зафиксировать "
-        "решение» (введите текст решения), «Закрыть». Если решение "
-        "оказалось неверным до закрытия, нажмите «Вернуть в работу». Каждое "
-        "действие добавляет запись в историю с автором и временем. Закрытое "
-        "происшествие изменить нельзя.")
-
-    h2(doc, "6.4 Зоны")
-    add_paragraph(doc,
-        "Раздел «Зоны» показывает загрузку каждой зоны в процентах. Зелёный "
-        "индикатор означает нормальную загрузку, оранжевый — выше 80 %, "
-        "красный — превышение вместимости. Нажмите на зону, чтобы изменить "
-        "вместимость, площадь или статус. Кнопка добавления создаёт новую "
-        "зону. Удалить можно только зону без связанных записей; иначе "
-        "приложение пояснит, что с зоной связаны данные.")
-
-    h2(doc, "6.5 Смены")
-    add_paragraph(doc,
-        "Раздел «Смены» показывает расписание по дням с переключением "
-        "недели. Для назначения смены выберите сотрудника, зону, дату, время "
-        "начала и длительность. Приложение не позволит назначить смену "
-        "неактивному сотруднику или допустить пересечение смен. Отменить "
-        "можно только будущую смену; прошедшие смены остаются в истории.")
-
-    h2(doc, "6.6 Отчёты и экспорт")
-    add_paragraph(doc,
-        "В разделе «Отчёты» три вкладки. Оперативный отчёт показывает "
-        "незавершённые происшествия с ответственным и возрастом; "
-        "минимальная критичность выбирается в верхней части экрана. Сводный "
-        "отчёт строится за период (7, 30 или 90 дней) и содержит показатели "
-        "по зонам. Проблемный отчёт объединяет перегрузку зон, просроченные "
-        "происшествия и оборудование без проверки более 30 дней; порог "
-        "просрочки задаётся в минутах.")
-    add_paragraph(doc,
-        "Кнопка в верхней панели выгружает текущий отчёт в CSV. Файл "
-        "создаётся в кэше приложения и передаётся через системное окно "
-        "«Поделиться». Кодировка UTF-8 с BOM и разделитель «;» обеспечивают "
-        "корректное открытие в Excel.")
-
-    h2(doc, "6.7 Настройки и обслуживание")
-    add_paragraph(doc,
-        "Экран настроек показывает версию приложения, версию схемы, путь к "
-        "файлу базы и размер, а также количество записей в каждой таблице. "
-        "Здесь же выполняется восстановление демонстрационных данных. "
-        "Приложение не требует резервного копирования вручную: файл базы "
-        "находится в приватном каталоге и сохраняется между запусками; при "
-        "необходимости его можно скопировать средствами отладки.")
-
-
-# ---------------------------------------------------------------------------
-#  Заключение, источники, приложения
-# ---------------------------------------------------------------------------
-
 def conclusion(doc: Document) -> None:
     h1(doc, "ЗАКЛЮЧЕНИЕ")
     add_paragraph(doc,
@@ -1595,7 +1769,7 @@ def conclusion(doc: Document) -> None:
         "сформулированы двенадцать функциональных и восемь нефункциональных "
         "требований, для каждого требования указан способ проверки. "
         "Спроектирована база данных из десяти таблиц, приведённая к третьей "
-        "нормальной форме; построены ER- и логическая модели, составлен "
+        "нормальной форме; построены модель «сущность - связь» и логическая модель, составлен "
         "словарь данных и описана политика удаления.")
     add_paragraph(doc,
         "SQL-часть включает скрипты схемы и наполнения, восемь триггеров, "
@@ -1612,7 +1786,7 @@ def conclusion(doc: Document) -> None:
         "локально и сохраняются после перезапуска.")
     add_paragraph(doc,
         "Автоматические проверки подтвердили работоспособность: 18 проверок "
-        "базы данных, 15 тестов репозитория и 8 UI-тестов пройдены без "
+        "базы данных, 15 тестов репозитория и 8 тестов интерфейса пройдены без "
         "ошибок. Собрано диагностическое APK, сформированы экранные формы и "
         "протоколы испытаний.")
     add_paragraph(doc,
@@ -1662,134 +1836,230 @@ def sources(doc: Document) -> None:
     ]
     for index, item in enumerate(items, 1):
         p = doc.add_paragraph()
-        p.paragraph_format.first_line_indent = Cm(1.25)
-        p.paragraph_format.left_indent = Cm(0.75)
+        p.paragraph_format.first_line_indent = Cm(1.5)
+        p.paragraph_format.left_indent = Cm(0)
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        p.paragraph_format.line_spacing = 1.2
         p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-        run = p.add_run(f"{index}. {item}")
-        set_run_font(run, 11)
+        run = p.add_run(clean_text(f"[{index}] {item}"))
+        set_run_font(run, BODY_SIZE)
 
 
 def appendix_a(doc: Document) -> None:
-    h1(doc, "ПРИЛОЖЕНИЕ А. СБОРКА И ЗАПУСК ПРОЕКТА")
+    h1(doc, "ПРИЛОЖЕНИЕ А")
     add_paragraph(doc,
-        "Проект поставляется в виде каталога E:\\PBZ. Для сборки требуются "
-        "JDK 17, Android SDK с платформой android-34 и build-tools 34.0.0. "
-        "Переменные среды задаются перед сборкой.")
-    add_code(doc, """:: Переменные среды (Windows)
-set JAVA_HOME=C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.17.10-hotspot
-set ANDROID_HOME=E:\\Android\\sdk
-
-:: Сборка отладочного APK
-cd /d E:\\PBZ
-gradlew.bat assembleDebug
-
-:: Модульные и UI-тесты
-gradlew.bat testDebugUnitTest
-
-:: Пересборка базы данных из SQL-скриптов
-python tools\\generate_seed.py
-python tools\\build_db.py
-
-:: Проверки базы данных и запросов
-python tools\\test_database.py
-python tools\\run_queries.py
-
-:: Установка на подключённое устройство
-adb install -r app\\build\\outputs\\apk\\debug\\app-debug.apk""")
+        "В приложении приведены сведения о репозитории проекта, его структуре "
+        "и порядке доступа к исходному коду. Материалы приложения позволяют "
+        "проверить состав проекта и воспроизвести его развёртывание.")
+    appendix_heading(doc, "А.1 Репозиторий проекта")
     add_paragraph(doc,
-        "Файл базы данных, встроенный в приложение, находится по пути "
-        "app/src/main/assets/databases/waterpark.db. Он пересобирается "
-        "скриптом tools/build_db.py из файлов db/01_schema.sql и "
-        "db/02_seed.sql. При изменении схемы или генератора наполнения "
-        "достаточно повторить две команды из приведённого листинга.")
-
-    h2(doc, "А.1 Исходный код проекта")
+        "Исходный код проекта опубликован в открытом репозитории GitHub по "
+        "адресу https://github.com/Mishanya2281337/database-simulator. "
+        "Репозиторий содержит мобильное приложение, SQL-скрипты, инструменты "
+        "сборки, пояснительную записку и протоколы тестирования. Основная "
+        "ветка называется main; все материалы курсового проекта размещены в "
+        "ней.")
     add_paragraph(doc,
-        "Исходный код опубликован в репозитории GitHub: "
+        "Репозиторий является общедоступным и не требует авторизации для "
+        "просмотра. Для получения локальной копии используется команда "
+        "клонирования git clone с адресом репозитория, указанным выше.")
+    appendix_heading(doc, "А.2 Структура проекта")
+    add_paragraph(doc,
+        "Каталог проекта разделён по назначению. В корне расположены файлы "
+        "сборки и описания, а прикладной код, скрипты базы данных, "
+        "документация и служебные инструменты вынесены в отдельные каталоги. "
+        "Общая структура показана ниже:")
+    add_code(doc, """PBZ
+|- app/                 мобильное приложение
+|  |- src/              исходный код и ресурсы
+|  `- test/             автоматические тесты
+|- db/                  SQL-скрипты базы
+|- docs/                документация
+|- tools/               служебные скрипты
+|- gradle/              обёртка системы сборки
+|- README.md            описание проекта
+|- build.gradle.kts     корневая сборка
+|- settings.gradle.kts  список модулей
+`- gradlew.bat          запуск сборки""")
+    appendix_heading(doc, "А.3 Назначение корневых каталогов")
+    add_table(doc,
+        ["Каталог или файл", "Назначение"],
+        [
+            ["app", "Исходный код мобильного приложения, ресурсы, встроенная "
+             "база данных и автоматические тесты."],
+            ["db", "Скрипты создания схемы, наполнения, запросов, отчётов и "
+             "демонстрационных операций."],
+            ["docs", "Пояснительная записка, диаграммы, экранные формы и "
+             "протоколы тестирования."],
+            ["tools", "Генератор данных, сборка базы, проверки, отрисовка "
+             "диаграмм и упаковка проекта."],
+            ["gradle", "Файлы обёртки Gradle, обеспечивающие воспроизводимую "
+             "сборку."],
+            ["README.md", "Краткое описание проекта, порядок сборки и ссылки "
+             "на материалы."],
+            ["build.gradle.kts", "Корневая конфигурация сборки и подключение "
+             "модулей."],
+            ["settings.gradle.kts", "Перечень модулей проекта."],
+        ],
+        widths=[4.2, 13.2], caption="Таблица 1 - Состав корневого каталога проекта",
+        sizes=11)
+    appendix_heading(doc, "А.4 Ссылка на репозиторий и QR-код")
+    add_paragraph(doc,
+        "Репозиторий доступен по ссылке: "
         "https://github.com/Mishanya2281337/database-simulator. "
-        "Репозиторий содержит приложение, SQL-скрипты, инструменты сборки, "
-        "документацию и протоколы тестирования. Для перехода к репозиторию "
-        "достаточно отсканировать QR-код на рисунке 15.",
-        align=WD_ALIGN_PARAGRAPH.LEFT)
+        "Для быстрого перехода со смартфона достаточно отсканировать QR-код "
+        "на рисунке А.1.")
     add_figure(doc, DIAG / "github_qr.png",
-               "Рисунок 15 — QR-код репозитория проекта", 4.6)
+               "Рисунок 1 - QR-код репозитория проекта", 5.0)
+    appendix_heading(doc, "А.5 Порядок проверки материалов")
+    add_paragraph(doc,
+        "Материалы проекта удобно проверять в следующем порядке:")
+    add_bullets(doc, [
+        "открыть репозиторий и убедиться, что все файлы находятся в ветке main;",
+        "клонировать репозиторий или скачать его архив на локальный компьютер;",
+        "проверить наличие каталогов app, db, docs и tools;",
+        "собрать проект командой gradlew assembleDebug;",
+        "запустить проверки базы данных и автоматические тесты приложения;",
+        "открыть пояснительную записку и протоколы тестирования;",
+        "установить APK на устройство и пройти сценарии из приложения Б.",
+    ])
+    add_paragraph(doc,
+        "Такой порядок позволяет последовательно проверить структуру проекта, "
+        "работоспособность сборки, корректность базы данных и соответствие "
+        "приложения описанным требованиям.")
 
 
 def appendix_b(doc: Document) -> None:
-    h1(doc, "ПРИЛОЖЕНИЕ Б. СТРУКТУРА ПРОЕКТА")
-    add_code(doc, """E:\\PBZ
-|-- app
-|   |-- build.gradle.kts        настройки Android-модуля
-|   `-- src
-|       |-- main
-|       |   |-- AndroidManifest.xml
-|       |   |-- assets/databases/waterpark.db
-|       |   |-- java/ru/waterpark/admin
-|       |   |   |-- MainActivity.kt
-|       |   |   |-- WaterparkApp.kt
-|       |   |   |-- data
-|       |   |   |   |-- DatabaseManager.kt
-|       |   |   |   |-- WaterparkRepository.kt
-|       |   |   |   |-- Models.kt
-|       |   |   |   `-- CsvExporter.kt
-|       |   |   |-- ui
-|       |   |   |   |-- screens   (9 экранов)
-|       |   |   |   |-- components
-|       |   |   |   |-- theme
-|       |   |   |   `-- WaterparkNavHost.kt
-|       |   |   |-- vm          (8 ViewModel)
-|       |   |   `-- util/Formats.kt
-|       |   `-- res              иконки, строки, темы
-|       `-- test/java/ru/waterpark/admin
-|           |-- RepositoryTest.kt   15 тестов
-|           `-- ScreenshotTest.kt   8 UI-тестов
-|-- db
-|   |-- 01_schema.sql            схема, триггеры, индексы, представления
-|   |-- 02_seed.sql              демонстрационные данные
-|   |-- 03_queries.sql           13 запросов и EXPLAIN
-|   |-- 04_reports.sql           SQL трёх отчётов
-|   `-- 05_demo_operations.sql   демонстрационные операции
-|-- docs
-|   |-- diagrams                 ER, логическая модель, архитектура, статусы
-|   |-- screenshots              10 скриншотов экранов
-|   |-- test_results.txt         протокол проверок базы
-|   |-- test_report.md           сводный протокол тестирования
-|   |-- Пояснительная_записка_АРМ_аквапарка.docx
-|   `-- Пояснительная_записка_АРМ_аквапарка.pdf
-|-- tools
-|   |-- generate_seed.py         генератор наполнения
-|   |-- build_db.py              сборка базы и копии в assets
-|   |-- test_database.py         18 проверок базы
-|   |-- run_queries.py           выполнение запросов и отчётов
-|   |-- render_diagrams.py       отрисовка диаграмм
-|   |-- build_note.py            сборка пояснительной записки
-|   `-- make_package.py          сборка итогового архива
-|-- README.md
-|-- build.gradle.kts
-|-- settings.gradle.kts
-`-- gradlew.bat
-
-Каталоги build/, .gradle/, .git/ и dist/ создаются автоматически
-и в структуру не включены.""")
-    
-
-
-def appendix_c(doc: Document) -> None:
-    h1(doc, "ПРИЛОЖЕНИЕ В. ПРОТОКОЛ ПРОВЕРОК БАЗЫ ДАННЫХ")
+    h1(doc, "ПРИЛОЖЕНИЕ Б")
     add_paragraph(doc,
-        "Ниже приведён протокол, сформированный скриптом "
-        "tools/test_database.py. Протокол содержит ожидаемые и фактические "
-        "значения для каждой проверки.")
-    protocol = ROOT / "docs" / "test_results.txt"
-    if protocol.exists():
-        text = protocol.read_text(encoding="utf-8")
-        # Ограничиваем объём приложения, сохраняя все строки результатов.
-        lines = text.splitlines()
-        if len(lines) > 150:
-            lines = lines[:150] + ["... (продолжение в docs/test_results.txt)"]
-        add_code(doc, "\n".join(lines))
-    else:
-        add_paragraph(doc, "Файл протокола не найден; запустите python tools/test_database.py.")
+        "Приложение содержит инструкцию по установке приложения, "
+        "работе с основными экранами и обслуживанию локальной базы "
+        "данных. Инструкция рассчитана на администратора смены, "
+        "впервые открывающего приложение.")
+
+    appendix_heading(doc, "Б.1 Установка и первый запуск")
+    add_paragraph(doc,
+        "Для установки скопируйте файл app-debug.apk на устройство Android "
+        "8.0 или новее, разрешите установку из неизвестных источников и "
+        "откройте файл. При первом запуске приложение копирует "
+        "демонстрационную базу из встроенных ресурсов в свой приватный "
+        "каталог и открывает главный экран. Доступ к сети не требуется.")
+    add_paragraph(doc,
+        "Если приложение уже установлено и нужно вернуть исходные данные, "
+        "откройте «Настройки» и нажмите «Восстановить демо-данные». "
+        "Подтвердите действие: текущая база будет заменена исходной.")
+
+    appendix_heading(doc, "Б.2 Главный экран")
+    add_paragraph(doc,
+        "Главный экран показывает текущую дату, имя администратора и четыре "
+        "показателя: открытые происшествия, происшествия высокой "
+        "критичности, перегруженные зоны и просроченные проверки "
+        "оборудования. Ниже расположены последние происшествия и кнопки "
+        "быстрых действий. Нажмите на происшествие, чтобы открыть карточку, "
+        "или на кнопку «Происшествие», чтобы зарегистрировать новое.")
+
+    appendix_heading(doc, "Б.3 Работа с происшествиями")
+    add_paragraph(doc,
+        "В журнале происшествий доступны поиск по зоне, типу и описанию, "
+        "фильтры по статусу и минимальной критичности, а также сортировка по "
+        "дате, критичности и длительности. Чтобы сбросить условия, очистите "
+        "поле поиска и выберите «Все статусы».")
+    add_paragraph(doc,
+        "Для регистрации происшествия нажмите «Происшествие», выберите зону и "
+        "тип, при необходимости укажите оборудование. Критичность "
+        "подставляется по типу, но её можно изменить. Введите описание длиной "
+        "не менее пяти символов и нажмите «Зарегистрировать».")
+    add_paragraph(doc,
+        "В карточке происшествия доступны действия по текущему статусу. "
+        "Последовательность работы: «Взять в работу», «Зафиксировать "
+        "решение» (введите текст решения), «Закрыть». Если решение "
+        "оказалось неверным до закрытия, нажмите «Вернуть в работу». Каждое "
+        "действие добавляет запись в историю с автором и временем. Закрытое "
+        "происшествие изменить нельзя.")
+
+    appendix_heading(doc, "Б.4 Зоны")
+    add_paragraph(doc,
+        "Раздел «Зоны» показывает загрузку каждой зоны в процентах. Зелёный "
+        "индикатор означает нормальную загрузку, оранжевый — выше 80 %, "
+        "красный — превышение вместимости. Нажмите на зону, чтобы изменить "
+        "вместимость, площадь или статус. Кнопка добавления создаёт новую "
+        "зону. Удалить можно только зону без связанных записей; иначе "
+        "приложение пояснит, что с зоной связаны данные.")
+
+    appendix_heading(doc, "Б.5 Смены")
+    add_paragraph(doc,
+        "Раздел «Смены» показывает расписание по дням с переключением "
+        "недели. Для назначения смены выберите сотрудника, зону, дату, время "
+        "начала и длительность. Приложение не позволит назначить смену "
+        "неактивному сотруднику или допустить пересечение смен. Отменить "
+        "можно только будущую смену; прошедшие смены остаются в истории.")
+
+    appendix_heading(doc, "Б.6 Отчёты и экспорт")
+    add_paragraph(doc,
+        "В разделе «Отчёты» три вкладки. Оперативный отчёт показывает "
+        "незавершённые происшествия с ответственным и возрастом; "
+        "минимальная критичность выбирается в верхней части экрана. Сводный "
+        "отчёт строится за период (7, 30 или 90 дней) и содержит показатели "
+        "по зонам. Проблемный отчёт объединяет перегрузку зон, просроченные "
+        "происшествия и оборудование без проверки более 30 дней; порог "
+        "просрочки задаётся в минутах.")
+    add_paragraph(doc,
+        "Кнопка в верхней панели выгружает текущий отчёт в CSV. Файл "
+        "создаётся в кэше приложения и передаётся через системное окно "
+        "«Поделиться». Кодировка UTF-8 с BOM и разделитель «;» обеспечивают "
+        "корректное открытие в Excel.")
+
+    appendix_heading(doc, "Б.7 Настройки и обслуживание")
+    add_paragraph(doc,
+        "Экран настроек показывает версию приложения, версию схемы, путь к "
+        "файлу базы и размер, а также количество записей в каждой таблице. "
+        "Здесь же выполняется восстановление демонстрационных данных. "
+        "Приложение не требует резервного копирования вручную: файл базы "
+        "находится в приватном каталоге и сохраняется между запусками; при "
+        "необходимости его можно скопировать средствами отладки.")
+
+    appendix_heading(doc, "Б.8 Типовые проблемы и способы их устранения")
+    add_paragraph(doc,
+        "Большинство затруднений при работе связано с настройками устройства "
+        "или с выбранными фильтрами. Типовые ситуации, их причины и действия "
+        "пользователя приведены в таблице.")
+    add_table(doc,
+        ["Ситуация", "Причина", "Действие"],
+        [
+            ["Приложение не устанавливается", "Запрещена установка из "
+             "неизвестных источников", "Разрешить установку в настройках "
+             "безопасности устройства"],
+            ["После обновления нет данных", "База не скопирована при первом "
+             "запуске", "Открыть настройки и восстановить демонстрационные данные"],
+            ["Журнал происшествий пуст", "Действует фильтр по статусу или "
+             "периоду", "Сбросить фильтры и повторить поиск"],
+            ["Отчёт не формируется", "Не задан или неверно задан период",
+             "Указать корректные даты начала и окончания"],
+            ["CSV открывается с искажениями", "Выбрана неверная кодировка при "
+             "импорте", "Указать кодировку UTF-8 в программе просмотра"],
+            ["Смена не создаётся", "Пересечение смен или неактивный сотрудник",
+             "Выбрать другое время или активного сотрудника"],
+            ["Происшествие не закрывается", "Не заполнено решение", "Указать "
+             "решение и время, затем повторить переход"],
+        ],
+        widths=[4.6, 6.2, 6.6],
+        caption="Таблица 1 - Типовые проблемы и способы их устранения",
+        sizes=11)
+    add_paragraph(doc,
+        "Если проблема не описана в таблице, следует проверить журнал ошибок "
+        "приложения и убедиться, что используется актуальная версия сборки. "
+        "Демонстрационные данные можно восстановить в любой момент, поэтому "
+        "ошибочные изменения не приводят к потере работоспособности приложения. "
+        "Для диагностики полезно открыть сведения о версии в настройках и "
+        "сравнить их с описанием, приведённым в пояснительной записке. Если "
+        "ошибка повторяется после восстановления данных, следует сохранить "
+        "журнал и обратиться к руководителю проекта.")
+
+
+# ---------------------------------------------------------------------------
+#  Заключение, источники, приложения
+# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -1815,13 +2085,22 @@ def main() -> None:
     update.set(qn("w:val"), "true")
     settings.append(update)
 
+    hyphenation = OxmlElement("w:autoHyphenation")
+    hyphenation.set(qn("w:val"), "true")
+    settings.append(hyphenation)
+
+    hyphen_zone = OxmlElement("w:hyphenationZone")
+    hyphen_zone.set(qn("w:val"), "142")
+    settings.append(hyphen_zone)
+
     title_page(doc)
 
     heading = doc.add_paragraph()
     heading.paragraph_format.first_line_indent = Cm(0)
-    heading.paragraph_format.space_after = Pt(10)
+    heading.paragraph_format.space_before = Pt(0)
+    heading.paragraph_format.space_after = Pt(12)
     run = heading.add_run("СОДЕРЖАНИЕ")
-    set_run_font(run, 16, bold=True)
+    set_run_font(run, 14, bold=True)
     add_toc(doc)
     doc.add_page_break()
 
@@ -1831,12 +2110,10 @@ def main() -> None:
     chapter_sql(doc)
     chapter_app(doc)
     chapter_testing(doc)
-    chapter_guide(doc)
     conclusion(doc)
     sources(doc)
     appendix_a(doc)
     appendix_b(doc)
-    appendix_c(doc)
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     doc.save(OUT)
