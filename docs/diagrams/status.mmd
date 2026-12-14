@@ -1,0 +1,5 @@
+flowchart LR
+    NEW["Новое<br/>new"] -->|"взять в работу"| PROG["В работе<br/>in_progress"]
+    PROG -->|"зафиксировать решение"| RES["Решено<br/>resolved"]
+    RES -->|"закрыть"| CLOSED["Закрыто<br/>closed"]
+    RES -.->|"вернуть в работу"| PROG

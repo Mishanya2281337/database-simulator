@@ -1,0 +1,63 @@
+erDiagram
+    POSITIONS ||--o{ STAFF : "занимает"
+    STAFF ||--o{ SHIFTS : "назначается"
+    ZONES ||--o{ SHIFTS : "проводится в"
+    ZONES ||--o{ EQUIPMENT : "содержит"
+    ZONES ||--o{ ATTENDANCE : "замеряется"
+    ZONES ||--o{ INCIDENTS : "место"
+    INCIDENT_TYPES ||--o{ INCIDENTS : "классифицирует"
+    STAFF ||--o{ INCIDENTS : "регистрирует"
+    EQUIPMENT |o--o{ INCIDENTS : "связано"
+    INCIDENTS ||--o{ INCIDENT_EVENTS : "имеет"
+    STAFF ||--o{ INCIDENT_EVENTS : "автор"
+    EQUIPMENT ||--o{ EQUIPMENT_CHECKS : "проверяется"
+    STAFF ||--o{ EQUIPMENT_CHECKS : "выполняет"
+
+    POSITIONS {
+        int id PK
+        text title "Должность"
+    }
+    STAFF {
+        int id PK
+        text full_name "ФИО"
+        bool is_active "Активен"
+    }
+    ZONES {
+        int id PK
+        text name "Название"
+        text zone_type "Тип зоны"
+    }
+    EQUIPMENT {
+        int id PK
+        text code "Инвентарный код"
+        text status "Состояние"
+    }
+    SHIFTS {
+        int id PK
+        datetime starts_at "Начало"
+        datetime ends_at "Окончание"
+    }
+    INCIDENT_TYPES {
+        int id PK
+        text title "Тип происшествия"
+    }
+    INCIDENTS {
+        int id PK
+        text status "Статус"
+        int criticality "Критичность"
+    }
+    INCIDENT_EVENTS {
+        int id PK
+        text action "Действие"
+        datetime created_at "Момент"
+    }
+    ATTENDANCE {
+        int id PK
+        int visitors "Посетителей"
+        datetime measured_at "Замер"
+    }
+    EQUIPMENT_CHECKS {
+        int id PK
+        text result "Результат"
+        datetime checked_at "Проверка"
+    }

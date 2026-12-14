@@ -1,0 +1,29 @@
+flowchart LR
+    subgraph UI["Слой представления — Jetpack Compose"]
+        direction TB
+        NAV["Навигация<br/>Navigation Compose"]
+        SCR["Экраны:<br/>главная, происшествия,<br/>зоны, смены, отчёты,<br/>настройки"]
+        VM["ViewModel + StateFlow<br/>состояние экранов"]
+        NAV --> SCR
+        SCR --> VM
+    end
+
+    subgraph APP["Слой приложения"]
+        direction TB
+        REPO["WaterparkRepository<br/>SQL-запросы, транзакции,<br/>преобразование ошибок"]
+        CSV["CsvExporter<br/>выгрузка отчётов"]
+    end
+
+    subgraph STORAGE["Слой хранения"]
+        direction TB
+        MGR["DatabaseManager<br/>копирование assets,<br/>открытие и сброс БД"]
+        DB[("SQLite<br/>waterpark.db")]
+        ASSET["assets/databases/<br/>waterpark.db"]
+        ASSET -. "первый запуск" .-> MGR
+        MGR --> DB
+    end
+
+    VM --> REPO
+    VM --> CSV
+    REPO --> MGR
+    CSV -. "файл CSV" .-> SCR

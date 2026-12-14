@@ -1,0 +1,83 @@
+ПРОТОКОЛ АВТОМАТИЗИРОВАННЫХ ПРОВЕРОК БАЗЫ ДАННЫХ
+АРМ администратора аквапарка «Волна»
+Дата запуска: 14.12.2026 03:31
+Всего проверок: 18, успешно: 18, ошибок: 0
+====================================================================================================
+
+T01  [PASS]  Успешная транзакция: решение происшествия + запись истории
+    Ожидаемо:   status=resolved, +1 событие
+    Фактически: status=resolved, resolved=True, events 186→187
+
+T02  [PASS]  Откат транзакции при недопустимом переходе new→closed
+    Ожидаемо:   ошибка, событие не сохранено, status=new
+    Фактически: invalid_status_transition; events 186→186, status new→new
+
+T03  [PASS]  Откат при нарушении CHECK criticality
+    Ожидаемо:   ошибка, запись не сохранена
+    Фактически: CHECK constraint failed: criticality BETWEEN 1 AND 3; incidents 64→64
+
+T04  [PASS]  Пересечение смен одного сотрудника
+    Ожидаемо:   отклонено триггером shift_overlap
+    Фактически: отклонено: shift_overlap
+
+T05  [PASS]  Удаление будущей смены (разрешено)
+    Ожидаемо:   1 строка удалена
+    Фактически: успешно, строк: 1
+
+T06  [PASS]  Удаление прошедшей смены (запрещено)
+    Ожидаемо:   отклонено триггером shift_delete_forbidden
+    Фактически: отклонено: shift_delete_forbidden
+
+T07  [PASS]  Удаление зоны со связанными происшествиями
+    Ожидаемо:   отклонено внешним ключом
+    Фактически: отклонено: FOREIGN KEY constraint failed
+
+T08  [PASS]  Дублирование уникального телефона
+    Ожидаемо:   отклонено UNIQUE
+    Фактически: отклонено: UNIQUE constraint failed: staff.phone
+
+T09  [PASS]  Ссылка на несуществующую зону
+    Ожидаемо:   отклонено FOREIGN KEY
+    Фактически: отклонено: FOREIGN KEY constraint failed
+
+T10  [PASS]  Вместимость зоны должна быть больше нуля
+    Ожидаемо:   отклонено CHECK
+    Фактически: отклонено: CHECK constraint failed: capacity BETWEEN 1 AND 500
+
+T11  [PASS]  Окончание смены раньше начала
+    Ожидаемо:   отклонено CHECK starts_at < ends_at
+    Фактически: отклонено: CHECK constraint failed: starts_at < ends_at
+
+T12  [PASS]  Недопустимый переход new→closed
+    Ожидаемо:   отклонено триггером invalid_status_transition
+    Фактически: отклонено: invalid_status_transition
+
+T13  [PASS]  Изменение зоны зарегистрированного происшествия
+    Ожидаемо:   отклонено триггером incident_facts_are_immutable
+    Фактически: отклонено: incident_facts_are_immutable
+
+T14  [PASS]  Удаление исторического происшествия
+    Ожидаемо:   отклонено триггером incident_delete_forbidden
+    Фактически: отклонено: incident_delete_forbidden
+
+T15  [PASS]  Дублирование замера посещаемости
+    Ожидаемо:   отклонено UNIQUE (zone_id, measured_at)
+    Фактически: отклонено: UNIQUE constraint failed: attendance.zone_id, attendance.measured_at
+
+T16  [PASS]  Смена неактивному сотруднику
+    Ожидаемо:   отклонено триггером staff_is_inactive
+    Фактически: отклонено: staff_is_inactive
+
+T17  [PASS]  Формат кода оборудования
+    Ожидаемо:   отклонено CHECK code GLOB
+    Фактически: отклонено: CHECK constraint failed: code GLOB 'CAM-[0-9][0-9][0-9]'
+                             OR code GLOB 'PMP-[0-9][0-9][0-9]'
+                             OR code GLOB 'SNS-[0-9][0-9][0-9]'
+                             OR code GLOB 'LGT-[0-9][0-9][0-9]'
+
+T18  [PASS]  Целостность демонстрационной БД
+    Ожидаемо:   integrity_check=ok, FK без нарушений, 64 происшествия
+    Фактически: integrity=ok, fk=0, counts=(64, 186, 270, 1056)
+
+====================================================================================================
+ИТОГ: ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ

@@ -1,0 +1,96 @@
+erDiagram
+    POSITIONS {
+        INTEGER id PK
+        TEXT code UK
+        TEXT title UK
+        INTEGER can_manage
+    }
+    STAFF {
+        INTEGER id PK
+        TEXT full_name
+        INTEGER position_id FK
+        TEXT phone UK
+        TEXT hired_at
+        INTEGER is_active
+    }
+    ZONES {
+        INTEGER id PK
+        TEXT name UK
+        TEXT zone_type
+        INTEGER capacity
+        REAL area_m2
+        TEXT status
+        TEXT opened_at
+    }
+    EQUIPMENT {
+        INTEGER id PK
+        TEXT code UK
+        INTEGER zone_id FK
+        TEXT kind
+        TEXT installed_at
+        TEXT status
+    }
+    SHIFTS {
+        INTEGER id PK
+        INTEGER staff_id FK
+        INTEGER zone_id FK
+        TEXT starts_at
+        TEXT ends_at
+        TEXT note
+    }
+    INCIDENT_TYPES {
+        INTEGER id PK
+        TEXT code UK
+        TEXT title UK
+        INTEGER default_criticality
+    }
+    INCIDENTS {
+        INTEGER id PK
+        INTEGER zone_id FK
+        INTEGER type_id FK
+        INTEGER equipment_id FK
+        INTEGER criticality
+        TEXT status
+        TEXT description
+        INTEGER reported_by FK
+        TEXT opened_at
+        TEXT resolved_at
+        TEXT resolution
+    }
+    INCIDENT_EVENTS {
+        INTEGER id PK
+        INTEGER incident_id FK
+        INTEGER staff_id FK
+        TEXT action
+        TEXT comment
+        TEXT created_at
+    }
+    ATTENDANCE {
+        INTEGER id PK
+        INTEGER zone_id FK
+        TEXT measured_at
+        INTEGER visitors
+        TEXT source
+    }
+    EQUIPMENT_CHECKS {
+        INTEGER id PK
+        INTEGER equipment_id FK
+        INTEGER staff_id FK
+        TEXT checked_at
+        TEXT result
+        TEXT comment
+    }
+
+    POSITIONS ||--o{ STAFF : "position_id"
+    STAFF ||--o{ SHIFTS : "staff_id"
+    ZONES ||--o{ SHIFTS : "zone_id"
+    ZONES ||--o{ EQUIPMENT : "zone_id"
+    ZONES ||--o{ ATTENDANCE : "zone_id"
+    ZONES ||--o{ INCIDENTS : "zone_id"
+    INCIDENT_TYPES ||--o{ INCIDENTS : "type_id"
+    STAFF ||--o{ INCIDENTS : "reported_by"
+    EQUIPMENT |o--o{ INCIDENTS : "equipment_id"
+    INCIDENTS ||--o{ INCIDENT_EVENTS : "incident_id"
+    STAFF ||--o{ INCIDENT_EVENTS : "staff_id"
+    EQUIPMENT ||--o{ EQUIPMENT_CHECKS : "equipment_id"
+    STAFF ||--o{ EQUIPMENT_CHECKS : "staff_id"
