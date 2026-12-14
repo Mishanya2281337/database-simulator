@@ -1707,52 +1707,60 @@ adb install -r app\\build\\outputs\\apk\\debug\\app-debug.apk""")
 def appendix_b(doc: Document) -> None:
     h1(doc, "ПРИЛОЖЕНИЕ Б. СТРУКТУРА ПРОЕКТА")
     add_code(doc, """E:\\PBZ
-├── app
-│   ├── build.gradle.kts           настройки Android-модуля
-│   └── src
-│       ├── main
-│       │   ├── AndroidManifest.xml
-│       │   ├── assets/databases/waterpark.db
-│       │   ├── java/ru/waterpark/admin
-│       │   │   ├── MainActivity.kt
-│       │   │   ├── WaterparkApp.kt
-│       │   │   ├── data
-│       │   │   │   ├── DatabaseManager.kt
-│       │   │   │   ├── WaterparkRepository.kt
-│       │   │   │   ├── Models.kt
-│       │   │   │   └── CsvExporter.kt
-│       │   │   ├── ui
-│       │   │   │   ├── screens   (9 экранов)
-│       │   │   │   ├── components
-│       │   │   │   ├── theme
-│       │   │   │   └── WaterparkNavHost.kt
-│       │   │   ├── vm         (8 ViewModel)
-│       │   │   └── util/Formats.kt
-│       │   └── res             иконки, строки, темы
-│       └── test/java/ru/waterpark/admin
-│           ├── RepositoryTest.kt  15 тестов
-│           └── ScreenshotTest.kt  8 UI-тестов
-├── db
-│   ├── 01_schema.sql            схема, триггеры, индексы, представления
-│   ├── 02_seed.sql              демонстрационные данные
-│   ├── 03_queries.sql           13 запросов и EXPLAIN
-│   ├── 04_reports.sql           SQL трёх отчётов
-│   └── 05_demo_operations.sql   демонстрационные операции
-├── docs
-│   ├── diagrams                 ER, логическая модель, архитектура, статусы
-│   ├── test_results.txt         протокол проверок базы
-│   └── Пояснительная_записка_АРМ_аквапарка.docx
-├── tools
-│   ├── generate_seed.py         генератор наполнения
-│   ├── build_db.py              сборка базы и копии в assets
-│   ├── test_database.py         18 проверок базы
-│   ├── run_queries.py           выполнение запросов и отчётов
-│   ├── render_diagrams.py       отрисовка диаграмм
-│   └── build_note.py            сборка этого документа
-├── README.md
-├── build.gradle.kts
-├── settings.gradle.kts
-└── gradlew.bat""")
+|-- app
+|   |-- build.gradle.kts        настройки Android-модуля
+|   `-- src
+|       |-- main
+|       |   |-- AndroidManifest.xml
+|       |   |-- assets/databases/waterpark.db
+|       |   |-- java/ru/waterpark/admin
+|       |   |   |-- MainActivity.kt
+|       |   |   |-- WaterparkApp.kt
+|       |   |   |-- data
+|       |   |   |   |-- DatabaseManager.kt
+|       |   |   |   |-- WaterparkRepository.kt
+|       |   |   |   |-- Models.kt
+|       |   |   |   `-- CsvExporter.kt
+|       |   |   |-- ui
+|       |   |   |   |-- screens   (9 экранов)
+|       |   |   |   |-- components
+|       |   |   |   |-- theme
+|       |   |   |   `-- WaterparkNavHost.kt
+|       |   |   |-- vm          (8 ViewModel)
+|       |   |   `-- util/Formats.kt
+|       |   `-- res              иконки, строки, темы
+|       `-- test/java/ru/waterpark/admin
+|           |-- RepositoryTest.kt   15 тестов
+|           `-- ScreenshotTest.kt   8 UI-тестов
+|-- db
+|   |-- 01_schema.sql            схема, триггеры, индексы, представления
+|   |-- 02_seed.sql              демонстрационные данные
+|   |-- 03_queries.sql           13 запросов и EXPLAIN
+|   |-- 04_reports.sql           SQL трёх отчётов
+|   `-- 05_demo_operations.sql   демонстрационные операции
+|-- docs
+|   |-- diagrams                 ER, логическая модель, архитектура, статусы
+|   |-- screenshots              10 скриншотов экранов
+|   |-- test_results.txt         протокол проверок базы
+|   |-- test_report.md           сводный протокол тестирования
+|   |-- Пояснительная_записка_АРМ_аквапарка.docx
+|   `-- Пояснительная_записка_АРМ_аквапарка.pdf
+|-- tools
+|   |-- generate_seed.py         генератор наполнения
+|   |-- build_db.py              сборка базы и копии в assets
+|   |-- test_database.py         18 проверок базы
+|   |-- run_queries.py           выполнение запросов и отчётов
+|   |-- render_diagrams.py       отрисовка диаграмм
+|   |-- build_note.py            сборка пояснительной записки
+|   `-- make_package.py          сборка итогового архива
+|-- README.md
+|-- build.gradle.kts
+|-- settings.gradle.kts
+`-- gradlew.bat
+
+Каталоги build/, .gradle/, .git/ и dist/ создаются автоматически
+и в структуру не включены.""")
+    
 
 
 def appendix_c(doc: Document) -> None:
