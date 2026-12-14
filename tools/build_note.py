@@ -320,7 +320,7 @@ def title_page(doc: Document) -> None:
     p.paragraph_format.first_line_indent = Cm(0)
     p.alignment = WD_ALIGN_PARAGRAPH.LEFT
     p.paragraph_format.space_after = Pt(8)
-    run = p.add_run("Выполнил(а): студент(ка) группы ____________")
+    run = p.add_run("Выполнил: студент группы ИИ-28 Клименко М.С.")
     set_run_font(run, 12)
     p2 = doc.add_paragraph()
     p2.paragraph_format.first_line_indent = Cm(0)
@@ -1702,6 +1702,17 @@ adb install -r app\\build\\outputs\\apk\\debug\\app-debug.apk""")
         "скриптом tools/build_db.py из файлов db/01_schema.sql и "
         "db/02_seed.sql. При изменении схемы или генератора наполнения "
         "достаточно повторить две команды из приведённого листинга.")
+
+    h2(doc, "А.1 Исходный код проекта")
+    add_paragraph(doc,
+        "Исходный код опубликован в репозитории GitHub: "
+        "https://github.com/Mishanya2281337/database-simulator. "
+        "Репозиторий содержит приложение, SQL-скрипты, инструменты сборки, "
+        "документацию и протоколы тестирования. Для перехода к репозиторию "
+        "достаточно отсканировать QR-код на рисунке 15.",
+        align=WD_ALIGN_PARAGRAPH.LEFT)
+    add_figure(doc, DIAG / "github_qr.png",
+               "Рисунок 15 — QR-код репозитория проекта", 4.6)
 
 
 def appendix_b(doc: Document) -> None:
