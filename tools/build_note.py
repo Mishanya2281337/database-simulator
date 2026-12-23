@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import textwrap
+from copy import deepcopy
 from pathlib import Path
 
 from docx import Document
@@ -22,6 +23,7 @@ SHOTS = ROOT / "docs" / "screenshots"
 if not SHOTS.exists():
     SHOTS = ROOT / "app" / "build" / "screenshots"
 OUT = ROOT / "docs" / "Пояснительная_записка_АРМ_аквапарка.docx"
+ASSIGNMENT_DOCX = ROOT / "docs" / "Бланк_задания_Клименко.docx"
 
 FONT = "Times New Roman"
 CODE_FONT = "Courier New"
@@ -30,29 +32,29 @@ TABLE_SIZE = 11
 CAPTION_SIZE = 13
 TEXT_WIDTH_CM = 17.4
 # Количество листов ПЗ без учёта приложений (уточняется после вёрстки).
-TITLE_PAGES = 55
+TITLE_PAGES = 57
 APPENDIX_VOLUME = "17 МБайт"
 # Номера страниц в содержании приложений (уточняются после вёрстки).
 APPENDIX_A_PAGES = {
-    "Аннотация": 57,
-    "Содержание": 58,
-    "А.1 Репозиторий проекта": 59,
-    "А.2 Структура проекта": 59,
-    "А.3 Назначение корневых каталогов": 59,
-    "А.4 Ссылка на репозиторий и QR-код": 60,
-    "А.5 Порядок проверки материалов": 60,
+    "Аннотация": 59,
+    "Содержание": 60,
+    "А.1 Репозиторий проекта": 61,
+    "А.2 Структура проекта": 61,
+    "А.3 Назначение корневых каталогов": 61,
+    "А.4 Ссылка на репозиторий и QR-код": 62,
+    "А.5 Порядок проверки материалов": 62,
 }
 APPENDIX_B_PAGES = {
-    "Аннотация": 63,
-    "Содержание": 64,
-    "Б.1 Установка и первый запуск": 65,
-    "Б.2 Главный экран": 65,
-    "Б.3 Работа с происшествиями": 65,
-    "Б.4 Зоны": 65,
-    "Б.5 Смены": 66,
-    "Б.6 Отчёты и экспорт": 66,
-    "Б.7 Настройки и обслуживание": 66,
-    "Б.8 Типовые проблемы и способы их устранения": 67,
+    "Аннотация": 65,
+    "Содержание": 66,
+    "Б.1 Установка и первый запуск": 67,
+    "Б.2 Главный экран": 67,
+    "Б.3 Работа с происшествиями": 67,
+    "Б.4 Зоны": 67,
+    "Б.5 Смены": 68,
+    "Б.6 Отчёты и экспорт": 68,
+    "Б.7 Настройки и обслуживание": 68,
+    "Б.8 Типовые проблемы и способы их устранения": 69,
 }
 
 CHAPTER = {"label": "", "table": 0, "figure": 0, "h2": "", "h3": 0}
@@ -812,6 +814,131 @@ def review_page(doc: Document) -> None:
     p.paragraph_format.line_spacing = 1.2
     run = p.add_run("Дата")
     set_run_font(run, 13)
+
+def _prepare_assignment_content(doc: Document, elements) -> None:
+    """Копирует элементы бланка задания в ПЗ, сохраняя шрифт 12 пт."""
+    body = doc.element.body
+    sect_pr = body.find(qn("w:sectPr"))
+    for element in elements:
+        copied = deepcopy(element)
+        for tbl_style in copied.iter(qn("w:tblStyle")):
+            if tbl_style.get(qn("w:val")) == "a5":
+                tbl_style.set(qn("w:val"), "AssignTableStyle")
+        # Параметры абзацев бланка не должны наследовать абзацный отступ
+        # и интервалы стиля Normal пояснительной записки.
+        for paragraph in copied.iter(qn("w:p")):
+            ppr = paragraph.find(qn("w:pPr"))
+            if ppr is None:
+                ppr = OxmlElement("w:pPr")
+                paragraph.insert(0, ppr)
+            spacing = ppr.find(qn("w:spacing"))
+            if spacing is None:
+                spacing = OxmlElement("w:spacing")
+                ppr.insert_element_before(
+                    spacing, "w:ind", "w:contextualSpacing",
+                    "w:mirrorIndents", "w:suppressOverlap", "w:jc",
+                    "w:textDirection", "w:textAlignment",
+                    "w:textboxTightWrap", "w:outlineLvl", "w:divId",
+                    "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
+            spacing.set(qn("w:before"), "0")
+            spacing.set(qn("w:after"), "0")
+            spacing.set(qn("w:line"), "240")
+            spacing.set(qn("w:lineRule"), "auto")
+            ind = ppr.find(qn("w:ind"))
+            if ind is None:
+                ind = OxmlElement("w:ind")
+                ind.set(qn("w:firstLine"), "0")
+                ppr.insert_element_before(
+                    ind, "w:contextualSpacing", "w:mirrorIndents",
+                    "w:suppressOverlap", "w:jc", "w:textDirection",
+                    "w:textAlignment", "w:textboxTightWrap",
+                    "w:outlineLvl", "w:divId", "w:cnfStyle",
+                    "w:rPr", "w:sectPr", "w:pPrChange")
+            jc = ppr.find(qn("w:jc"))
+            if jc is None:
+                jc = OxmlElement("w:jc")
+                jc.set(qn("w:val"), "left")
+                ppr.insert_element_before(
+                    jc, "w:textDirection", "w:textAlignment",
+                    "w:textboxTightWrap", "w:outlineLvl", "w:divId",
+                    "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange")
+        for run in copied.iter(qn("w:r")):
+            rpr = run.find(qn("w:rPr"))
+            if rpr is None:
+                rpr = OxmlElement("w:rPr")
+                run.insert(0, rpr)
+            rfonts = rpr.find(qn("w:rFonts"))
+            if rfonts is None:
+                rfonts = OxmlElement("w:rFonts")
+                rpr.insert(0, rfonts)
+            for attr in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
+                rfonts.set(qn(attr), FONT)
+            if rpr.find(qn("w:sz")) is None:
+                sz = OxmlElement("w:sz")
+                sz.set(qn("w:val"), "24")
+                rpr.append(sz)
+            if rpr.find(qn("w:szCs")) is None:
+                sz_cs = OxmlElement("w:szCs")
+                sz_cs.set(qn("w:val"), "24")
+                rpr.append(sz_cs)
+        if sect_pr is not None:
+            body.insert(body.index(sect_pr), copied)
+        else:
+            body.append(copied)
+
+
+def assignment_sheet(doc: Document) -> None:
+    """Вставляет заполненный бланк задания после рецензии (2 листа, без колонтитулов)."""
+    template = Document(str(ASSIGNMENT_DOCX))
+    # Табличный стиль бланка с уменьшенными внутренними полями ячеек.
+    style = template.styles.element.find(
+        ".//" + qn("w:style") + "[@" + qn("w:styleId") + "='a5']"
+    )
+    if style is not None and doc.styles.element.find(
+        ".//" + qn("w:style") + "[@" + qn("w:styleId") + "='AssignTableStyle']"
+    ) is None:
+        style_copy = deepcopy(style)
+        style_copy.set(qn("w:styleId"), "AssignTableStyle")
+        name = style_copy.find(qn("w:name"))
+        if name is not None:
+            name.set(qn("w:val"), "AssignTableStyle")
+        doc.styles.element.append(style_copy)
+
+    page1: list = []
+    page2: list = []
+    current = page1
+    for child in list(template.element.body):
+        tag = child.tag
+        if tag == qn("w:sectPr"):
+            continue
+        ppr = child.find(qn("w:pPr"))
+        if tag == qn("w:p") and ppr is not None and ppr.find(qn("w:sectPr")) is not None:
+            current = page2
+            continue
+        current.append(child)
+
+    section1 = doc.add_section(WD_SECTION.NEW_PAGE)
+    section1.page_width = Cm(21.0)
+    section1.page_height = Cm(29.7)
+    section1.top_margin = Cm(2.0)
+    section1.bottom_margin = Cm(1.3)
+    section1.left_margin = Cm(3.0)
+    section1.right_margin = Cm(1.5)
+    section1.header_distance = Cm(0.5)
+    section1.footer_distance = Cm(0.3)
+    _prepare_assignment_content(doc, page1)
+
+    section2 = doc.add_section(WD_SECTION.NEW_PAGE)
+    section2.page_width = Cm(21.0)
+    section2.page_height = Cm(29.7)
+    section2.top_margin = Cm(2.0)
+    section2.bottom_margin = Cm(1.3)
+    section2.left_margin = Cm(1.5)
+    section2.right_margin = Cm(3.0)
+    section2.header_distance = Cm(0.5)
+    section2.footer_distance = Cm(0.3)
+    _prepare_assignment_content(doc, page2)
+
 
 # ---------------------------------------------------------------------------
 #  Введение
@@ -2539,6 +2666,9 @@ def main() -> None:
     review_section.left_margin = Cm(2.0)
     review_section.right_margin = Cm(2.0)
     review_page(doc)
+
+    # Бланк задания (2 листа) после рецензии, без рамки и колонтитулов.
+    assignment_sheet(doc)
 
     # Содержание: полная основная надпись, поэтому нижнее поле увеличено,
     # чтобы текст не заходил на штамп.

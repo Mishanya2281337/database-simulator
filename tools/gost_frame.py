@@ -389,11 +389,13 @@ def setup_gost_headers(doc) -> None:
     (
         title_section,
         review_section,
+        assignment1_section,
+        assignment2_section,
         toc_section,
         body_section,
         appendix_a_section,
         appendix_b_section,
-    ) = doc.sections[:6]
+    ) = doc.sections[:8]
 
     # Рамка страницы относится только к титульному листу; у остальных
     # разделов pgBorders быть не должно.
@@ -411,6 +413,14 @@ def setup_gost_headers(doc) -> None:
 
     # Рецензия: без рамки, номер страницы в правом нижнем углу.
     _apply_plain(review_section)
+
+    # Бланк задания: без рамки, колонтитулов и нумерации.
+    for assignment_section in (assignment1_section, assignment2_section):
+        assignment_section.different_first_page_header_footer = False
+        assignment_section.header.is_linked_to_previous = False
+        _clear(assignment_section.header)
+        assignment_section.footer.is_linked_to_previous = False
+        _clear(assignment_section.footer)
 
     # Содержание: рамка 20-5-5-5 с полной основной надписью (форма 2).
     toc_section.different_first_page_header_footer = False
