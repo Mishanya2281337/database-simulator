@@ -29,7 +29,7 @@ def build(target: Path) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA.read_text(encoding="utf-8"))
     conn.executescript(SEED.read_text(encoding="utf-8"))
-    conn.execute("PRAGMA user_version = 2")
+    conn.execute("PRAGMA user_version = 3")
     conn.commit()
 
     integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]

@@ -95,6 +95,6 @@ class DatabaseManager(private val context: Context) {
 
     companion object {
         const val DB_NAME = "waterpark.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
     }
 }

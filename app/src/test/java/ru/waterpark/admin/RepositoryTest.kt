@@ -340,7 +340,7 @@ class RepositoryTest {
     @Test
     fun `database integrity is valid`() {
         val stats = repository.dbStats()
-        assertEquals(2, stats.version)
+        assertEquals(3, stats.version)
         assertTrue(stats.incidents >= 64)
         val db = manager.database()
         val integrity = db.rawQuery("PRAGMA integrity_check", null).use {
