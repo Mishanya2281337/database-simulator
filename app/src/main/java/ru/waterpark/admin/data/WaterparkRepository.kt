@@ -787,8 +787,16 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
 
     fun deleteShift(id: Long) {
         try {
-            val changed = db().delete("shifts", "id = ?", arrayOf(id.toString()))
-            if (changed == 0) throw DomainException("Смена не найдена.")
+            val changed = db().delete(
+                "shifts",
+                "id = ? AND starts_at > datetime('now', 'localtime')",
+                arrayOf(id.toString())
+            )
+            if (changed == 0) {
+                throw DomainException(
+                    "Удалить можно только будущую смену: прошедшие хранятся в истории."
+                )
+            }
         } catch (e: SQLiteException) {
             throw DomainException(friendly(e))
         }
@@ -1344,7 +1352,7 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
                 "Значение не соответствует ограничениям базы данных."
             message.contains("NOT NULL") ->
                 "Не заполнены обязательные поля."
-            else -> "Не удалось выполнить операцию с базой данных."
+            else -> "Операция отклонена. Проверьте введённые данные."
         }
     }
 

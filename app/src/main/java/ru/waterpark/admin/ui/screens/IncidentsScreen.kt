@@ -207,6 +207,12 @@ fun IncidentsScreen(
                         label = { Text(label) }
                     )
                 }
+                val allFrom = LocalDate.of(2000, 1, 1)
+                FilterChip(
+                    selected = state.from == allFrom && state.to == today,
+                    onClick = { viewModel.setPeriod(allFrom, today) },
+                    label = { Text("Все") }
+                )
             }
 
             Row(
