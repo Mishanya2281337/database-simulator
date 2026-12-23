@@ -384,6 +384,47 @@ def _apply_appendix_header(section) -> None:
     _clear(footer)
 
 
+def _title_frame_header():
+    """Рамка титульного листа таблицей в верхнем колонтитуле, как в образце."""
+    xml = f'''<w:hdr xmlns:w="{W_NS}">
+      <w:tbl>
+        <w:tblPr>
+          <w:tblW w:w="0" w:type="auto"/>
+          <w:tblInd w:w="108" w:type="dxa"/>
+          <w:tblBorders>
+            <w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+            <w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+            <w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+            <w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+            <w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+            <w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+          </w:tblBorders>
+          <w:tblLayout w:type="fixed"/>
+          <w:tblLook w:val="0000" w:firstRow="0" w:lastRow="0" w:firstColumn="0"
+                     w:lastColumn="0" w:noHBand="0" w:noVBand="0"/>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="10490"/></w:tblGrid>
+        <w:tr>
+          <w:trPr><w:trHeight w:hRule="exact" w:val="16273"/></w:trPr>
+          <w:tc>
+            <w:tcPr>
+              <w:tcW w:w="10490" w:type="dxa"/>
+              <w:tcBorders>
+                <w:top w:val="single" w:sz="12" w:space="0" w:color="auto"/>
+                <w:left w:val="single" w:sz="12" w:space="0" w:color="auto"/>
+                <w:bottom w:val="single" w:sz="12" w:space="0" w:color="auto"/>
+                <w:right w:val="single" w:sz="12" w:space="0" w:color="auto"/>
+              </w:tcBorders>
+            </w:tcPr>
+            <w:p/>
+          </w:tc>
+        </w:tr>
+      </w:tbl>
+      <w:p/>
+    </w:hdr>'''
+    return parse_xml(xml.encode("utf-8"))
+
+
 def setup_gost_headers(doc) -> None:
     register_gost_styles(doc)
     (
@@ -397,17 +438,18 @@ def setup_gost_headers(doc) -> None:
         appendix_b_section,
     ) = doc.sections[:8]
 
-    # Рамка страницы относится только к титульному листу; у остальных
-    # разделов pgBorders быть не должно.
-    for section in doc.sections[1:]:
+    # Рамка титульного листа задаётся таблицей в верхнем колонтитуле
+    # (см. tools/gost_frame.py), поэтому pgBorders не используется.
+    for section in doc.sections:
         sect_pr = section._sectPr
         for old in sect_pr.findall(qn("w:pgBorders")):
             sect_pr.remove(old)
 
-    # Титульный лист: рамка задаётся в sectPr, колонтитулы пустые.
+    # Титульный лист: рамка таблицей в верхнем колонтитуле (как в образце),
+    # нижний колонтитул пустой.
     title_section.different_first_page_header_footer = False
     title_section.header.is_linked_to_previous = False
-    _clear(title_section.header)
+    _inject(title_section.header, _title_frame_header())
     title_section.footer.is_linked_to_previous = False
     _clear(title_section.footer)
 

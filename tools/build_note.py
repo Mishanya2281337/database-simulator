@@ -12,7 +12,7 @@ from docx.enum.table import WD_ROW_HEIGHT_RULE, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Pt, RGBColor
+from docx.shared import Cm, Pt, RGBColor, Twips
 
 from gost_frame import setup_gost_headers
 
@@ -208,27 +208,6 @@ def configure_appendix_section(section) -> None:
     section.right_margin = Cm(1.0)
     section.header_distance = Cm(0.7)
     section.footer_distance = Cm(0.7)
-
-
-def set_page_border(section) -> None:
-    """Тонкая рамка по краям листа (как на образце титульного листа)."""
-    sect_pr = section._sectPr
-    for old in sect_pr.findall(qn("w:pgBorders")):
-        sect_pr.remove(old)
-    borders = OxmlElement("w:pgBorders")
-    borders.set(qn("w:offsetFrom"), "page")
-    for side in ("top", "left", "bottom", "right"):
-        el = OxmlElement(f"w:{side}")
-        el.set(qn("w:val"), "single")
-        el.set(qn("w:sz"), "12")
-        el.set(qn("w:space"), "24")
-        el.set(qn("w:color"), "000000")
-        borders.append(el)
-    sect_pr.insert_element_before(
-        borders, "w:lnNumType", "w:pgNumType", "w:cols", "w:formProt",
-        "w:vAlign", "w:noEndnote", "w:titlePg", "w:textDirection",
-        "w:bidi", "w:rtlGutter", "w:docGrid", "w:printerSettings",
-        "w:sectPrChange")
 
 
 def add_field(paragraph, instruction: str, placeholder: str = "",
@@ -693,21 +672,21 @@ def title_page(doc: Document) -> None:
         set_run_font(run, size, bold=bold)
         return p
 
-    line("Министерство образования Республики Беларусь", 14, bold=True)
-    line("Учреждение образования", 14, bold=True, before=4)
-    line("«Брестский государственный технический университет»", 14, bold=True, before=4)
-    line("Кафедра ИИТ", 14, bold=True, before=4)
+    line("Министерство образования Республики Беларусь", 14, bold=True, before=5)
+    line("Учреждение образования", 14, bold=True, before=5)
+    line("«Брестский государственный технический университет»", 14, bold=True, before=5)
+    line("Кафедра ИИТ", 14, bold=True, before=5)
 
-    line("ПОЯСНИТЕЛЬНАЯ ЗАПИСКА", 14, bold=True, before=150)
-    line("К КУРСОВОМУ ПРОЕКТУ ПО ДИСЦИПЛИНЕ", 14, before=4)
-    line("«Проектирование баз данных»", 14, before=4)
+    line("ПОЯСНИТЕЛЬНАЯ ЗАПИСКА", 14, bold=True, before=193)
+    line("К КУРСОВОМУ ПРОЕКТУ ПО ДИСЦИПЛИНЕ", 14, bold=True, before=0)
+    line("«Проектирование баз данных»", 16, bold=True, before=8)
     line("Тема: «Разработка мобильного автоматизированного рабочего места "
-         "администратора аквапарка»", 14, bold=True, before=14)
-    line("КП.ИИ-28.240162-03 81-00", 14, bold=True, before=14)
-    line(f"Листов: {TITLE_PAGES}", 14, bold=True, before=10,
+         "администратора аквапарка»", 14, bold=True, before=9)
+    line("КП.ИИ-28.240162-03 81-00", 14, bold=True, before=0)
+    line(f"Листов: {TITLE_PAGES}", 14, bold=True, before=16,
          align=WD_ALIGN_PARAGRAPH.LEFT, left_indent=11.0)
 
-    line("Выполнил:", 14, bold=True, before=80,
+    line("Выполнил:", 14, bold=True, before=97,
          align=WD_ALIGN_PARAGRAPH.LEFT, left_indent=11.0)
     for value in ("Студент 3-го курса,", "ФЭИС,", "Группы ИИ-28", "Клименко М.С."):
         line(value, 14, align=WD_ALIGN_PARAGRAPH.LEFT, left_indent=11.0)
@@ -718,7 +697,7 @@ def title_page(doc: Document) -> None:
          align=WD_ALIGN_PARAGRAPH.LEFT, left_indent=11.0)
     line("Якимук А.В.", 14, align=WD_ALIGN_PARAGRAPH.LEFT, left_indent=11.0)
 
-    line("Брест 2026", 14, bold=True, before=35)
+    line("Брест 2026", 14, bold=True, before=97)
 
 
 def review_page(doc: Document) -> None:
@@ -2630,11 +2609,12 @@ def main() -> None:
     setup_styles(doc)
     configure_section(doc.sections[0])
     title_section = doc.sections[0]
-    title_section.top_margin = Cm(1.0)
-    title_section.bottom_margin = Cm(1.0)
-    title_section.left_margin = Cm(2.0)
-    title_section.right_margin = Cm(2.0)
-    set_page_border(title_section)
+    title_section.top_margin = Twips(-357)
+    title_section.bottom_margin = Twips(-142)
+    title_section.left_margin = Twips(1134)
+    title_section.right_margin = Twips(141)
+    title_section.header_distance = Twips(284)
+    title_section.footer_distance = Twips(0)
 
     props = doc.core_properties
     props.title = "Разработка мобильного АРМ администратора аквапарка"
