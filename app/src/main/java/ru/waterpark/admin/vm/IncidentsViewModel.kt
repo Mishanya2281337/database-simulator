@@ -23,7 +23,7 @@ data class IncidentsUiState(
     val items: List<IncidentSummary> = emptyList(),
     val search: String = "",
     val status: String? = null,
-    val minCriticality: Int? = null,
+    val criticality: Int? = null,
     val sort: IncidentSort = IncidentSort.NEWEST,
     val from: LocalDate = LocalDate.now().minusDays(29),
     val to: LocalDate = LocalDate.now(),
@@ -52,7 +52,7 @@ class IncidentsViewModel(application: Application) : AndroidViewModel(applicatio
                 val to = snapshot.to.plusDays(1).atStartOfDay().format(DB)
                 val items = repository.incidents(
                     status = snapshot.status,
-                    minCriticality = snapshot.minCriticality,
+                    criticality = snapshot.criticality,
                     search = snapshot.search,
                     sort = snapshot.sort,
                     from = from,
@@ -82,7 +82,7 @@ class IncidentsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setCriticality(value: Int?) {
-        _state.update { it.copy(minCriticality = value) }
+        _state.update { it.copy(criticality = value) }
         refresh()
     }
 
@@ -112,7 +112,7 @@ class IncidentsViewModel(application: Application) : AndroidViewModel(applicatio
             it.copy(
                 search = "",
                 status = null,
-                minCriticality = null,
+                criticality = null,
                 sort = IncidentSort.NEWEST,
                 from = today.minusDays(29),
                 to = today,

@@ -7,7 +7,7 @@
 -- R01. ОПЕРАТИВНЫЙ ОТЧЁТ «Открытые происшествия»
 -- Пользователь: администратор смены.
 -- Назначение: текущее состояние работы, незавершённые происшествия.
--- Параметры: :criticality — минимальная критичность (1..3) или NULL.
+-- Параметры: :criticality — критичность (1..3) или NULL (точное совпадение).
 -- Сортировка: критичность по убыванию, затем самые давние сверху.
 -- Показатели: возраст происшествия в минутах, ответственный (кто взял).
 -- ---------------------------------------------------------------------
@@ -31,7 +31,7 @@ JOIN zones          z ON z.id = i.zone_id
 JOIN incident_types t ON t.id = i.type_id
 JOIN staff          s ON s.id = i.reported_by
 WHERE i.status IN ('new', 'in_progress')
-  AND (:criticality IS NULL OR i.criticality >= CAST(:criticality AS INTEGER))
+  AND (:criticality IS NULL OR i.criticality = CAST(:criticality AS INTEGER))
 ORDER BY i.criticality DESC, i.opened_at ASC;
 
 -- ---------------------------------------------------------------------

@@ -75,9 +75,13 @@ class RepositoryTest {
                 it.description.contains("Бассейн", ignoreCase = true)
         })
 
-        val critical = repository.incidents(minCriticality = 3)
+        val critical = repository.incidents(criticality = 3)
         assertTrue(critical.isNotEmpty())
-        assertTrue(critical.all { it.criticality >= 3 })
+        assertTrue(critical.all { it.criticality == 3 })
+
+        val medium = repository.incidents(criticality = 2)
+        assertTrue(medium.isNotEmpty())
+        assertTrue(medium.all { it.criticality == 2 })
     }
 
     @Test
@@ -226,6 +230,10 @@ class RepositoryTest {
     fun `reports are built from database`() {
         val operational = repository.reportOperational(null)
         assertFalse(operational.rows.isEmpty())
+
+        val operationalMedium = repository.reportOperational(2)
+        assertTrue(operationalMedium.rows.isNotEmpty())
+        assertTrue(operationalMedium.rows.all { it[4] == Formats.criticalityLabel(2) })
 
         val summary = repository.reportSummary(
             LocalDate.now().minusDays(29).atStartOfDay().format(

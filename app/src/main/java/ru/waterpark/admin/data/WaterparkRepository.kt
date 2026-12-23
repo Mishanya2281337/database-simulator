@@ -70,7 +70,7 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
 
     fun incidents(
         status: String? = null,
-        minCriticality: Int? = null,
+        criticality: Int? = null,
         search: String? = null,
         sort: IncidentSort = IncidentSort.NEWEST,
         from: String = lastDaysFrom(30),
@@ -83,9 +83,9 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
             where.append(" AND status = ?")
             args.add(status)
         }
-        if (minCriticality != null) {
-            where.append(" AND criticality >= ?")
-            args.add(minCriticality.toString())
+        if (criticality != null) {
+            where.append(" AND criticality = ?")
+            args.add(criticality.toString())
         }
         if (!search.isNullOrBlank()) {
             where.append(
@@ -806,10 +806,10 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
     // Отчёты
     // ------------------------------------------------------------------
 
-    fun reportOperational(minCriticality: Int?): ReportData {
+    fun reportOperational(criticality: Int?): ReportData {
         val rows = mutableListOf<List<String>>()
-        val filter = if (minCriticality == null) "" else "AND i.criticality >= ?"
-        val args = if (minCriticality == null) null else arrayOf(minCriticality.toString())
+        val filter = if (criticality == null) "" else "AND i.criticality = ?"
+        val args = if (criticality == null) null else arrayOf(criticality.toString())
         db().rawQuery(
             """
             SELECT i.id, i.opened_at, z.name, t.title, i.criticality, i.status,
@@ -845,10 +845,10 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
         }
         return ReportData(
             title = "Оперативный отчёт",
-            subtitle = if (minCriticality == null) {
+            subtitle = if (criticality == null) {
                 "Все незавершённые происшествия на текущий момент"
             } else {
-                "Незавершённые происшествия критичности от ${Formats.criticalityLabel(minCriticality)}"
+                "Незавершённые происшествия критичности «${Formats.criticalityLabel(criticality)}»"
             },
             headers = listOf(
                 "Происшествие", "Открыто", "Зона", "Тип",

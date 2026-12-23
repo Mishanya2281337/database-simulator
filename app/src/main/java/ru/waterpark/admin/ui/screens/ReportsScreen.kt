@@ -185,6 +185,7 @@ private fun OperationalParams(
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text(
             "Незавершённые происшествия (статусы «Новое» и «В работе»). " +
+                "Фильтр по критичности: показываются только происшествия выбранного уровня. " +
                 "Сортировка: критичность, затем время открытия.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -198,13 +199,13 @@ private fun OperationalParams(
         ) {
             listOf(
                 null to "Любая",
-                1 to "Низкая+",
-                2 to "Средняя+",
+                1 to "Низкая",
+                2 to "Средняя",
                 3 to "Высокая"
             ).forEach { (value, label) ->
                 FilterChip(
-                    selected = state.minCriticality == value,
-                    onClick = { viewModel.setMinCriticality(value) },
+                    selected = state.criticality == value,
+                    onClick = { viewModel.setCriticality(value) },
                     label = { Text(label) }
                 )
             }

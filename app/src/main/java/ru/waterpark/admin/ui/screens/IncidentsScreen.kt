@@ -73,7 +73,7 @@ fun IncidentsScreen(
     val defaultFrom = today.minusDays(29)
     val activeFilters = state.search.isNotEmpty() ||
         state.status != null ||
-        state.minCriticality != null ||
+        state.criticality != null ||
         state.sort != IncidentSort.NEWEST ||
         state.from != defaultFrom ||
         state.to != today ||
@@ -174,12 +174,12 @@ fun IncidentsScreen(
                 )
                 listOf(
                     null to "Все",
-                    1 to "Низкая+",
-                    2 to "Средняя+",
+                    1 to "Низкая",
+                    2 to "Средняя",
                     3 to "Высокая"
                 ).forEach { (value, label) ->
                     FilterChip(
-                        selected = state.minCriticality == value,
+                        selected = state.criticality == value,
                         onClick = { viewModel.setCriticality(value) },
                         label = { Text(label) }
                     )

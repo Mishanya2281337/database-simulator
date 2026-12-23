@@ -25,7 +25,7 @@ enum class ReportTab(val title: String) {
 data class ReportsUiState(
     val loading: Boolean = true,
     val tab: ReportTab = ReportTab.OPERATIONAL,
-    val minCriticality: Int? = null,
+    val criticality: Int? = null,
     val thresholdMinutes: Int = 120,
     val from: LocalDate = LocalDate.now().minusDays(29),
     val to: LocalDate = LocalDate.now(),
@@ -63,8 +63,8 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
         if (_state.value.tab == ReportTab.SUMMARY) generate()
     }
 
-    fun setMinCriticality(value: Int?) {
-        _state.update { it.copy(minCriticality = value) }
+    fun setCriticality(value: Int?) {
+        _state.update { it.copy(criticality = value) }
         generate()
     }
 
@@ -80,7 +80,7 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
                 val fromDb = snapshot.from.atStartOfDay().format(DB)
                 val toDb = snapshot.to.plusDays(1).atStartOfDay().format(DB)
                 val report = when (snapshot.tab) {
-                    ReportTab.OPERATIONAL -> repository.reportOperational(snapshot.minCriticality)
+                    ReportTab.OPERATIONAL -> repository.reportOperational(snapshot.criticality)
                     ReportTab.SUMMARY -> repository.reportSummary(fromDb, toDb)
                     ReportTab.PROBLEMS -> repository.reportProblems(snapshot.thresholdMinutes)
                 }
