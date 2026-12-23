@@ -29,7 +29,7 @@ CREATE TABLE staff (
     position_id  INTEGER NOT NULL
                          REFERENCES positions (id) ON DELETE RESTRICT ON UPDATE CASCADE,
     phone        TEXT    NOT NULL UNIQUE
-                         CHECK (phone GLOB '+7[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'),
+                         CHECK (phone GLOB '+375[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'),
     hired_at     TEXT    NOT NULL
                          CHECK (date(hired_at) IS NOT NULL),
     is_active    INTEGER NOT NULL DEFAULT 1

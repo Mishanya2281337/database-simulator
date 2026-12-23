@@ -278,7 +278,7 @@ private fun StaffDialog(
     var positionId by rememberSaveable(existing?.id) {
         mutableStateOf(existing?.positionId ?: positions.firstOrNull()?.id ?: 0L)
     }
-    var phone by rememberSaveable(existing?.id) { mutableStateOf(existing?.phone ?: "+7") }
+    var phone by rememberSaveable(existing?.id) { mutableStateOf(existing?.phone ?: "+375") }
     var hiredAt by rememberSaveable(existing?.id) {
         mutableStateOf(existing?.hiredAt ?: LocalDate.now().toString())
     }
@@ -286,7 +286,7 @@ private fun StaffDialog(
 
     val valid = fullName.trim().length in 5..120 &&
         positionId > 0 &&
-        Regex("^\\+7\\d{10}$").matches(phone.trim()) &&
+        Regex("^\\+375\\d{9}$").matches(phone.trim()) &&
         runCatching { LocalDate.parse(hiredAt.trim()) }.isSuccess
 
     AlertDialog(
@@ -309,10 +309,10 @@ private fun StaffDialog(
                 )
                 OutlinedTextField(
                     value = phone,
-                    onValueChange = { phone = it.take(12) },
-                    label = { Text("Телефон (+7XXXXXXXXXX)") },
+                    onValueChange = { phone = it.take(13) },
+                    label = { Text("Телефон (+375XXXXXXXXX)") },
                     singleLine = true,
-                    isError = phone.length > 2 && !Regex("^\\+7\\d{10}$").matches(phone)
+                    isError = phone.length > 4 && !Regex("^\\+375\\d{9}$").matches(phone)
                 )
                 OutlinedTextField(
                     value = hiredAt,

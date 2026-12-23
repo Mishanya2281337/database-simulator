@@ -631,7 +631,7 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
         }
         if (positionId <= 0) throw DomainException("Выберите должность.")
         if (!PHONE_REGEX.matches(phone.trim())) {
-            throw DomainException("Телефон должен быть в формате +7XXXXXXXXXX.")
+            throw DomainException("Телефон должен быть в формате +375XXXXXXXXX.")
         }
         try {
             java.time.LocalDate.parse(hiredAt)
@@ -1357,7 +1357,7 @@ class WaterparkRepository(private val databaseManager: DatabaseManager) {
     }
 
     companion object {
-        private val PHONE_REGEX = Regex("^\\+7\\d{10}$")
+        private val PHONE_REGEX = Regex("^\\+375\\d{9}$")
         private val EQUIPMENT_CODE_REGEX = Regex("^(CAM|PMP|SNS|LGT)-\\d{3}$")
 
         private val DB_DATE_TIME = java.time.format.DateTimeFormatter

@@ -305,7 +305,7 @@ class RepositoryTest {
         val staffId = repository.addStaff(
             fullName = "Тестовый Сотрудник Иван Иванович",
             positionId = repository.positions().first().id,
-            phone = "+79990000001",
+            phone = "+375299000001",
             hiredAt = "2026-01-10",
             isActive = true
         )
@@ -313,7 +313,7 @@ class RepositoryTest {
             staffId,
             "Тестовый Сотрудник Иван Петрович",
             repository.positions().first().id,
-            "+79990000001",
+            "+375299000001",
             "2026-01-10",
             false
         )
