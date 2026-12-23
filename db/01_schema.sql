@@ -250,12 +250,58 @@ BEGIN
     SELECT RAISE(ABORT, 'staff_is_inactive');
 END;
 
+-- П7a. При изменении смены нельзя назначить её неактивному сотруднику
+CREATE TRIGGER trg_shift_active_staff_update
+BEFORE UPDATE OF staff_id, zone_id, starts_at, ends_at ON shifts
+WHEN (SELECT is_active FROM staff WHERE id = NEW.staff_id) = 0
+BEGIN
+    SELECT RAISE(ABORT, 'staff_is_inactive');
+END;
+
 -- П8. Удалять можно только будущие (ещё не начавшиеся) смены
 CREATE TRIGGER trg_shift_delete_future_only
 BEFORE DELETE ON shifts
 WHEN OLD.starts_at <= datetime('now', 'localtime')
 BEGIN
     SELECT RAISE(ABORT, 'shift_delete_forbidden');
+END;
+
+-- П9. Решение закрытого происшествия неизменяемо
+CREATE TRIGGER trg_incident_closed_immutable
+BEFORE UPDATE OF resolution, resolved_at ON incidents
+WHEN OLD.status = 'closed'
+BEGIN
+    SELECT RAISE(ABORT, 'incident_closed_immutable');
+END;
+
+-- П10. Журнал событий происшествия доступен только для добавления
+CREATE TRIGGER trg_incident_events_immutable
+BEFORE UPDATE ON incident_events
+BEGIN
+    SELECT RAISE(ABORT, 'incident_events_immutable');
+END;
+
+CREATE TRIGGER trg_incident_events_delete_forbidden
+BEFORE DELETE ON incident_events
+BEGIN
+    SELECT RAISE(ABORT, 'incident_events_delete_forbidden');
+END;
+
+-- П11. Оборудование происшествия должно находиться в его зоне
+CREATE TRIGGER trg_incident_equipment_zone_insert
+BEFORE INSERT ON incidents
+WHEN NEW.equipment_id IS NOT NULL
+ AND (SELECT zone_id FROM equipment WHERE id = NEW.equipment_id) <> NEW.zone_id
+BEGIN
+    SELECT RAISE(ABORT, 'equipment_zone_mismatch');
+END;
+
+CREATE TRIGGER trg_incident_equipment_zone_update
+BEFORE UPDATE OF zone_id, equipment_id ON incidents
+WHEN NEW.equipment_id IS NOT NULL
+ AND (SELECT zone_id FROM equipment WHERE id = NEW.equipment_id) <> NEW.zone_id
+BEGIN
+    SELECT RAISE(ABORT, 'equipment_zone_mismatch');
 END;
 
 -- =====================================================================
@@ -306,7 +352,7 @@ SELECT
     i.resolution,
     (SELECT COUNT(*) FROM incident_events e WHERE e.incident_id = i.id) AS events_count,
     CAST(
-        (julianday(COALESCE(i.resolved_at, datetime('now'))) - julianday(i.opened_at)) * 1440
+        (julianday(COALESCE(i.resolved_at, datetime('now', 'localtime'))) - julianday(i.opened_at)) * 1440
         AS INTEGER
     )                                 AS duration_minutes
 FROM incidents i
@@ -353,7 +399,7 @@ SELECT
     MAX(c.checked_at) AS last_check_at,
     CASE
         WHEN MAX(c.checked_at) IS NULL THEN NULL
-        ELSE CAST(julianday('now') - julianday(MAX(c.checked_at)) AS INTEGER)
+        ELSE CAST(julianday('now', 'localtime') - julianday(MAX(c.checked_at)) AS INTEGER)
     END           AS days_since_check
 FROM equipment e
 JOIN zones z ON z.id = e.zone_id

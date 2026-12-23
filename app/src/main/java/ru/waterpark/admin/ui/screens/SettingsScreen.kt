@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +48,7 @@ import ru.waterpark.admin.vm.SettingsViewModel
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenResources: () -> Unit = {},
     viewModel: SettingsViewModel = viewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -148,7 +150,8 @@ fun SettingsScreen(
                         Text(
                             "Восстановление заменяет текущую базу исходным набором из " +
                                 "скрипта 02_seed.sql. Все внесённые изменения будут потеряны. " +
-                                "Очистка не выполняется автоматически при запуске.",
+                                "При обновлении APK с новой версией БД локальная демо-копия " +
+                                "обновляется автоматически из ресурсов приложения.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -163,6 +166,30 @@ fun SettingsScreen(
                             Icon(Icons.Default.DeleteSweep, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text("Восстановить демо-данные")
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Справочники", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Добавление и изменение сотрудников, должностей и оборудования.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(onClick = onOpenResources) {
+                            Icon(Icons.Default.Groups, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Сотрудники и оборудование")
                         }
                     }
                 }

@@ -141,13 +141,13 @@ fun DashboardScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        "АРМ администратора смены",
+                        state.adminName.ifBlank { "Администратор смены" },
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color.White,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Смирнова Анна Викторовна · смена 10:00–19:00",
+                        state.adminSubtitle.ifBlank { "АРМ администратора смены" },
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.85f)
                     )

@@ -97,6 +97,20 @@ object Formats {
         else -> action
     }
 
+    fun plural(count: Long, one: String, few: String, many: String): String {
+        val n = kotlin.math.abs(count) % 100
+        val n1 = n % 10
+        return when {
+            n in 11..14 -> many
+            n1 == 1L -> one
+            n1 in 2..4 -> few
+            else -> many
+        }
+    }
+
+    fun shiftsCount(count: Int): String =
+        "$count ${plural(count.toLong(), "смена", "смены", "смен")}"
+
     fun actionIcon(action: String): String = when (action) {
         "created" -> "＋"
         "taken" -> "▶"

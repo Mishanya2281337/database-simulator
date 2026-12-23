@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.waterpark.admin.WaterparkApp
 import ru.waterpark.admin.data.Zone
+import ru.waterpark.admin.data.userMessage
 
 data class ZonesUiState(
     val loading: Boolean = true,
@@ -42,7 +43,7 @@ class ZonesViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update { it.copy(loading = false, zones = zones, error = null) }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(loading = false, error = e.message ?: "Ошибка чтения БД")
+                    it.copy(loading = false, error = e.userMessage("Не удалось загрузить зоны"))
                 }
             }
         }
@@ -58,8 +59,15 @@ class ZonesViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
-    fun update(id: Long, capacity: Int, status: String) = action("Зона сохранена") {
-        repository.updateZone(id, capacity, status)
+    fun update(
+        id: Long,
+        name: String,
+        type: String,
+        capacity: Int,
+        area: Double,
+        status: String
+    ) = action("Зона сохранена") {
+        repository.updateZone(id, name, type, capacity, area, status)
     }
 
     fun add(name: String, type: String, capacity: Int, area: Double) = action("Зона добавлена") {
@@ -69,6 +77,11 @@ class ZonesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun delete(id: Long) = action("Зона удалена") {
         repository.deleteZone(id)
+    }
+
+    fun resetFilters() {
+        _state.update { it.copy(search = "", type = null) }
+        refresh()
     }
 
     private fun action(success: String, block: suspend () -> Unit) {
@@ -86,7 +99,7 @@ class ZonesViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     _state.update {
-                        it.copy(busy = false, message = e.message ?: "Операция не выполнена")
+                        it.copy(busy = false, message = e.userMessage("Операция не выполнена"))
                     }
                 }
             }

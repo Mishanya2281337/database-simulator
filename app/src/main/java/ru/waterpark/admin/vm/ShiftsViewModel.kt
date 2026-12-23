@@ -14,6 +14,7 @@ import ru.waterpark.admin.WaterparkApp
 import ru.waterpark.admin.data.Shift
 import ru.waterpark.admin.data.Staff
 import ru.waterpark.admin.data.Zone
+import ru.waterpark.admin.data.userMessage
 import ru.waterpark.admin.util.Formats
 import java.time.LocalDate
 import java.time.LocalTime
@@ -27,6 +28,7 @@ data class ShiftsUiState(
     val zones: List<Zone> = emptyList(),
     val error: String? = null,
     val message: String? = null,
+    val saveError: String? = null,
     val busy: Boolean = false
 )
 
@@ -64,7 +66,7 @@ class ShiftsViewModel(application: Application) : AndroidViewModel(application) 
                 }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(loading = false, error = e.message ?: "Ошибка чтения БД")
+                    it.copy(loading = false, error = e.userMessage("Не удалось загрузить смены"))
                 }
             }
         }
@@ -75,11 +77,55 @@ class ShiftsViewModel(application: Application) : AndroidViewModel(application) 
         refresh()
     }
 
-    fun addShift(staffId: Long, zoneId: Long, date: LocalDate, time: LocalTime, hours: Int) =
-        action("Смена назначена") {
-            repository.addShift(staffId, zoneId, date.atTime(time), hours)
-            Unit
+    fun addShift(
+        staffId: Long,
+        zoneId: Long,
+        date: LocalDate,
+        time: LocalTime,
+        hours: Int,
+        onSuccess: () -> Unit
+    ) {
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true, saveError = null) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.addShift(staffId, zoneId, date.atTime(time), hours)
+                val anchor = _state.value.anchor
+                val shifts = repository.shifts(
+                    anchor.atStartOfDay().format(DB),
+                    anchor.plusDays(WEEK_DAYS).atStartOfDay().format(DB)
+                )
+                val staff = repository.staff()
+                val zones = repository.zones()
+                withContext(Dispatchers.Main) {
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            saveError = null,
+                            shifts = shifts,
+                            staff = staff,
+                            zones = zones,
+                            message = "Смена назначена"
+                        )
+                    }
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            saveError = e.userMessage("Не удалось назначить смену")
+                        )
+                    }
+                }
+            }
         }
+    }
+
+    fun clearSaveError() {
+        _state.update { it.copy(saveError = null) }
+    }
 
     fun deleteShift(id: Long) = action("Смена отменена") {
         repository.deleteShift(id)
@@ -103,7 +149,7 @@ class ShiftsViewModel(application: Application) : AndroidViewModel(application) 
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     _state.update {
-                        it.copy(busy = false, message = e.message ?: "Операция не выполнена")
+                        it.copy(busy = false, message = e.userMessage("Операция не выполнена"))
                     }
                 }
             }

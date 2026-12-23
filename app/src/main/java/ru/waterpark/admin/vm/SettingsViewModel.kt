@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.waterpark.admin.WaterparkApp
 import ru.waterpark.admin.data.DbStats
+import ru.waterpark.admin.data.userMessage
 
 data class SettingsUiState(
     val loading: Boolean = true,
@@ -38,7 +39,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 _state.update { it.copy(loading = false, stats = stats, error = null) }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(loading = false, error = e.message ?: "Ошибка чтения БД")
+                    it.copy(loading = false, error = e.userMessage("Не удалось загрузить сведения о БД"))
                 }
             }
         }
@@ -64,7 +65,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     _state.update {
                         it.copy(
                             loading = false,
-                            message = e.message ?: "Не удалось восстановить данные"
+                            message = e.userMessage("Не удалось восстановить данные")
                         )
                     }
                 }

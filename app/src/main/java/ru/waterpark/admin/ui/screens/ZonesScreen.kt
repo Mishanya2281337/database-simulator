@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pool
 import androidx.compose.material.icons.filled.Search
@@ -42,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +69,9 @@ import ru.waterpark.admin.vm.ZonesViewModel
 fun ZonesScreen(viewModel: ZonesViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    var editZone by remember { mutableStateOf<Zone?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
+    var editZoneId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    val editZone = state.zones.firstOrNull { it.id == editZoneId }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -129,6 +132,20 @@ fun ZonesScreen(viewModel: ZonesViewModel = viewModel()) {
                     )
                 }
             }
+            if (state.search.isNotEmpty() || state.type != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = viewModel::resetFilters) {
+                        Icon(Icons.Default.Close, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Сбросить фильтры")
+                    }
+                }
+            }
 
             when {
                 state.error != null -> ErrorCard(state.error!!, onRetry = viewModel::refresh)
@@ -140,7 +157,7 @@ fun ZonesScreen(viewModel: ZonesViewModel = viewModel()) {
                 )
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
                     items(state.zones, key = { it.id }) { zone ->
-                        ZoneCard(zone) { editZone = zone }
+                        ZoneCard(zone) { editZoneId = zone.id }
                     }
                 }
             }
@@ -150,14 +167,14 @@ fun ZonesScreen(viewModel: ZonesViewModel = viewModel()) {
     editZone?.let { zone ->
         EditZoneDialog(
             zone = zone,
-            onDismiss = { editZone = null },
-            onSave = { capacity, status ->
-                viewModel.update(zone.id, capacity, status)
-                editZone = null
+            onDismiss = { editZoneId = null },
+            onSave = { name, type, capacity, area, status ->
+                viewModel.update(zone.id, name, type, capacity, area, status)
+                editZoneId = null
             },
             onDelete = {
                 viewModel.delete(zone.id)
-                editZone = null
+                editZoneId = null
             }
         )
     }
@@ -239,22 +256,44 @@ private fun ZoneCard(zone: Zone, onClick: () -> Unit) {
 private fun EditZoneDialog(
     zone: Zone,
     onDismiss: () -> Unit,
-    onSave: (Int, String) -> Unit,
+    onSave: (String, String, Int, Double, String) -> Unit,
     onDelete: () -> Unit
 ) {
-    var capacity by remember { mutableStateOf(zone.capacity.toString()) }
-    var status by remember { mutableStateOf(zone.status) }
-    var confirmDelete by remember { mutableStateOf(false) }
+    var name by rememberSaveable(zone.id) { mutableStateOf(zone.name) }
+    var type by rememberSaveable(zone.id) { mutableStateOf(zone.zoneType) }
+    var capacity by rememberSaveable(zone.id) { mutableStateOf(zone.capacity.toString()) }
+    var area by rememberSaveable(zone.id) { mutableStateOf(zone.areaM2.toString()) }
+    var status by rememberSaveable(zone.id) { mutableStateOf(zone.status) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+
+    val areaValue = area.replace(',', '.').toDoubleOrNull()
+    val valid = name.trim().length in 3..60 &&
+        capacity.toIntOrNull() in 1..500 &&
+        areaValue != null && areaValue > 0
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(zone.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "${Formats.zoneTypeLabel(zone.zoneType)} · ${zone.areaM2} м²",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(60) },
+                    label = { Text("Название") },
+                    singleLine = true,
+                    isError = name.trim().length !in 3..60
+                )
+                DropdownField(
+                    label = "Тип зоны",
+                    options = listOf(
+                        "pool" to "Бассейн",
+                        "slide" to "Горка",
+                        "hall" to "Холл / зона отдыха",
+                        "spa" to "СПА",
+                        "kids" to "Детская зона"
+                    ),
+                    selected = type,
+                    onSelect = { type = it ?: "pool" }
                 )
                 OutlinedTextField(
                     value = capacity,
@@ -264,6 +303,13 @@ private fun EditZoneDialog(
                     label = { Text("Вместимость, человек") },
                     singleLine = true,
                     isError = capacity.toIntOrNull() !in 1..500
+                )
+                OutlinedTextField(
+                    value = area,
+                    onValueChange = { area = it.take(8) },
+                    label = { Text("Площадь, м²") },
+                    singleLine = true,
+                    isError = areaValue != null && areaValue <= 0
                 )
                 DropdownField(
                     label = "Статус зоны",
@@ -301,8 +347,10 @@ private fun EditZoneDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(capacity.toIntOrNull() ?: 0, status) },
-                enabled = capacity.toIntOrNull() in 1..500
+                onClick = {
+                    onSave(name.trim(), type, capacity.toInt(), areaValue ?: 0.0, status)
+                },
+                enabled = valid
             ) { Text("Сохранить") }
         },
         dismissButton = {
@@ -328,10 +376,10 @@ private fun AddZoneDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, Int, Double) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf("pool") }
-    var capacity by remember { mutableStateOf("") }
-    var area by remember { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var type by rememberSaveable { mutableStateOf("pool") }
+    var capacity by rememberSaveable { mutableStateOf("") }
+    var area by rememberSaveable { mutableStateOf("") }
 
     val valid = name.trim().length >= 3 &&
         capacity.toIntOrNull() in 1..500 &&

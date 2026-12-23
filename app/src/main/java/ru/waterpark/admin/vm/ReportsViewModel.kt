@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ru.waterpark.admin.WaterparkApp
 import ru.waterpark.admin.data.ReportData
+import ru.waterpark.admin.data.userMessage
 import ru.waterpark.admin.util.Formats
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -29,6 +30,8 @@ data class ReportsUiState(
     val from: LocalDate = LocalDate.now().minusDays(29),
     val to: LocalDate = LocalDate.now(),
     val report: ReportData? = null,
+    val extraReports: List<ReportData> = emptyList(),
+    val periodError: String? = null,
     val error: String? = null
 )
 
@@ -48,8 +51,15 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setPeriod(from: LocalDate, to: LocalDate) {
-        if (from > to) return
-        _state.update { it.copy(from = from, to = to) }
+        if (from > to) {
+            _state.update {
+                it.copy(periodError = "Дата начала не может быть позже даты окончания.")
+            }
+            return
+        }
+        _state.update {
+            it.copy(from = from, to = to, periodError = null)
+        }
         if (_state.value.tab == ReportTab.SUMMARY) generate()
     }
 
@@ -63,22 +73,49 @@ class ReportsViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun generate() {
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, error = null, periodError = null) }
         val snapshot = _state.value
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                val fromDb = snapshot.from.atStartOfDay().format(DB)
+                val toDb = snapshot.to.plusDays(1).atStartOfDay().format(DB)
                 val report = when (snapshot.tab) {
                     ReportTab.OPERATIONAL -> repository.reportOperational(snapshot.minCriticality)
-                    ReportTab.SUMMARY -> repository.reportSummary(
-                        snapshot.from.atStartOfDay().format(DB),
-                        snapshot.to.plusDays(1).atStartOfDay().format(DB)
-                    )
+                    ReportTab.SUMMARY -> repository.reportSummary(fromDb, toDb)
                     ReportTab.PROBLEMS -> repository.reportProblems(snapshot.thresholdMinutes)
                 }
-                _state.update { it.copy(loading = false, report = report, error = null) }
+                val extra = when (snapshot.tab) {
+                    ReportTab.OPERATIONAL -> emptyList()
+                    ReportTab.SUMMARY -> listOf(
+                        repository.incidentsForPeriod(fromDb, toDb),
+                        repository.zoneIncidentSummary(fromDb, toDb, 1),
+                        repository.attendancePeaks(fromDb, toDb),
+                        repository.staffWorkload(fromDb, toDb)
+                    )
+                    ReportTab.PROBLEMS -> {
+                        val today = LocalDate.now()
+                        val monthFrom = today.minusDays(29).atStartOfDay().format(DB)
+                        val monthTo = today.plusDays(1).atStartOfDay().format(DB)
+                        listOf(
+                            repository.equipmentChecks(),
+                            repository.zonesWithoutIncidents(monthFrom, monthTo)
+                        )
+                    }
+                }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        report = report,
+                        extraReports = extra,
+                        error = null
+                    )
+                }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(loading = false, error = e.message ?: "Не удалось построить отчёт")
+                    it.copy(
+                        loading = false,
+                        error = e.userMessage("Не удалось построить отчёт")
+                    )
                 }
             }
         }

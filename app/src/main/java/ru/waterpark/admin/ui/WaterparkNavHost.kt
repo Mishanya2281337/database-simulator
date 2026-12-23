@@ -26,6 +26,7 @@ import ru.waterpark.admin.ui.screens.DashboardScreen
 import ru.waterpark.admin.ui.screens.IncidentDetailScreen
 import ru.waterpark.admin.ui.screens.IncidentsScreen
 import ru.waterpark.admin.ui.screens.ReportsScreen
+import ru.waterpark.admin.ui.screens.ResourcesScreen
 import ru.waterpark.admin.ui.screens.SettingsScreen
 import ru.waterpark.admin.ui.screens.ShiftsScreen
 import ru.waterpark.admin.ui.screens.ZonesScreen
@@ -76,7 +77,13 @@ fun WaterparkNavHost() {
             composable("shifts") { ShiftsScreen() }
             composable("reports") { ReportsScreen() }
             composable("settings") {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenResources = { navController.navigate("resources") }
+                )
+            }
+            composable("resources") {
+                ResourcesScreen(onBack = { navController.popBackStack() })
             }
             composable(
                 "incident/{id}",

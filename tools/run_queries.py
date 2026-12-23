@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -99,6 +100,23 @@ def main() -> None:
         print("   ", tuple(row))
 
     conn.close()
+
+    # Проверка демонстрационных операций Q10-Q12 на копии базы.
+    ops_path = ROOT / "db" / "05_demo_operations.sql"
+    copy_path = ROOT / "build" / "demo_operations_check.db"
+    shutil.copyfile(DB, copy_path)
+    ops_conn = sqlite3.connect(copy_path)
+    try:
+        ops_conn.executescript(ops_path.read_text(encoding="utf-8"))
+        ops_conn.execute("PRAGMA foreign_keys = ON")
+        changed = ops_conn.execute(
+            "SELECT (SELECT COUNT(*) FROM incidents WHERE description LIKE '%Q10%'), "
+            "(SELECT COUNT(*) FROM shifts WHERE note LIKE '%Q12%')"
+        ).fetchone()
+        print(f"05_demo_operations.sql: выполнено, после отката изменений={changed}")
+    finally:
+        ops_conn.close()
+        copy_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -324,7 +325,7 @@ fun TextInputDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var value by remember {
+    var value by rememberSaveable(initial) {
         mutableStateOf(initial)
     }
     AlertDialog(
@@ -372,7 +373,7 @@ fun <T> DropdownField(
     modifier: Modifier = Modifier,
     placeholder: String = "Выберите значение"
 ) {
-    var expanded by remember {
+    var expanded by rememberSaveable {
         mutableStateOf(false)
     }
     val selectedLabel = options.firstOrNull { it.first == selected }?.second

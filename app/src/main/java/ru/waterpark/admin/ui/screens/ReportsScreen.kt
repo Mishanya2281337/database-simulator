@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import ru.waterpark.admin.data.CsvExporter
+import ru.waterpark.admin.data.ReportData
+import ru.waterpark.admin.data.userMessage
 import ru.waterpark.admin.ui.components.ErrorCard
 import ru.waterpark.admin.ui.components.LoadingBox
 import ru.waterpark.admin.ui.components.ReportView
@@ -69,6 +72,16 @@ fun ReportsScreen(viewModel: ReportsViewModel = viewModel()) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val exportAndShare: (ReportData) -> Unit = { report ->
+        try {
+            val file = CsvExporter.export(context, report)
+            CsvExporter.share(context, file)
+            scope.launch { snackbar.showSnackbar("CSV сформирован: ${file.name}") }
+        } catch (e: Exception) {
+            val message = e.userMessage("Нет приложения для отправки файла или не удалось создать CSV.")
+            scope.launch { snackbar.showSnackbar("Не удалось выгрузить CSV: $message") }
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -79,18 +92,7 @@ fun ReportsScreen(viewModel: ReportsViewModel = viewModel()) {
                 actions = {
                     IconButton(
                         onClick = {
-                            val report = state.report ?: return@IconButton
-                            try {
-                                val file = CsvExporter.export(context, report)
-                                scope.launch {
-                                    snackbar.showSnackbar("CSV сохранён: ${file.name}")
-                                }
-                                CsvExporter.share(context, file)
-                            } catch (e: Exception) {
-                                scope.launch {
-                                    snackbar.showSnackbar("Не удалось выгрузить: ${e.message}")
-                                }
-                            }
+                            state.report?.let(exportAndShare)
                         },
                         enabled = state.report != null
                     ) {
@@ -138,6 +140,12 @@ fun ReportsScreen(viewModel: ReportsViewModel = viewModel()) {
                     state.report?.let { report ->
                         item { ReportView(report) }
                     }
+                    state.extraReports.forEachIndexed { index, extra ->
+                        item(key = "extra-$index") {
+                            Spacer(Modifier.height(14.dp))
+                            ReportView(extra)
+                        }
+                    }
                 }
 
                 item {
@@ -153,11 +161,7 @@ fun ReportsScreen(viewModel: ReportsViewModel = viewModel()) {
                         ) { Text("Сформировать") }
                         Button(
                             onClick = {
-                                val report = state.report ?: return@Button
-                                val file = CsvExporter.export(context, report)
-                                scope.launch {
-                                    snackbar.showSnackbar("Файл: ${file.absolutePath}")
-                                }
+                                state.report?.let(exportAndShare)
                             },
                             enabled = state.report != null,
                             modifier = Modifier.weight(1f)
@@ -213,8 +217,10 @@ private fun SummaryParams(
     state: ru.waterpark.admin.vm.ReportsUiState,
     viewModel: ReportsViewModel
 ) {
-    var from by remember(state.from) { mutableStateOf(state.from) }
-    var to by remember(state.to) { mutableStateOf(state.to) }
+    var fromEpoch by rememberSaveable { mutableStateOf(state.from.toEpochDay()) }
+    var toEpoch by rememberSaveable { mutableStateOf(state.to.toEpochDay()) }
+    val from = LocalDate.ofEpochDay(fromEpoch)
+    val to = LocalDate.ofEpochDay(toEpoch)
 
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Text(
@@ -225,28 +231,28 @@ private fun SummaryParams(
         )
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DateField("Начало", from, Modifier.weight(1f)) { from = it }
-            DateField("Конец", to, Modifier.weight(1f)) { to = it }
+            DateField("Начало", from, Modifier.weight(1f)) { fromEpoch = it.toEpochDay() }
+            DateField("Конец", to, Modifier.weight(1f)) { toEpoch = it.toEpochDay() }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = {
                 val today = LocalDate.now()
-                from = today.minusDays(6)
-                to = today
-                viewModel.setPeriod(from, to)
+                fromEpoch = today.minusDays(6).toEpochDay()
+                toEpoch = today.toEpochDay()
+                viewModel.setPeriod(today.minusDays(6), today)
             }) { Text("7 дней") }
             TextButton(onClick = {
                 val today = LocalDate.now()
-                from = today.minusDays(29)
-                to = today
-                viewModel.setPeriod(from, to)
+                fromEpoch = today.minusDays(29).toEpochDay()
+                toEpoch = today.toEpochDay()
+                viewModel.setPeriod(today.minusDays(29), today)
             }) { Text("30 дней") }
             TextButton(onClick = {
                 val today = LocalDate.now()
-                from = today.minusDays(89)
-                to = today
-                viewModel.setPeriod(from, to)
+                fromEpoch = today.minusDays(89).toEpochDay()
+                toEpoch = today.toEpochDay()
+                viewModel.setPeriod(today.minusDays(89), today)
             }) { Text("90 дней") }
         }
         Text(
@@ -254,6 +260,19 @@ private fun SummaryParams(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        val periodMessage = if (from > to) {
+            "Дата начала не может быть позже даты окончания."
+        } else {
+            state.periodError
+        }
+        if (periodMessage != null) {
+            Text(
+                periodMessage,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
         if (from <= to && (from != state.from || to != state.to)) {
             Button(
                 onClick = { viewModel.setPeriod(from, to) },
@@ -305,7 +324,7 @@ private fun DateField(
     modifier: Modifier = Modifier,
     onSelect: (LocalDate) -> Unit
 ) {
-    var show by remember { mutableStateOf(false) }
+    var show by rememberSaveable { mutableStateOf(false) }
 
     Card(
         modifier = modifier.clickable { show = true },

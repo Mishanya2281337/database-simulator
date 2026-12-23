@@ -61,14 +61,25 @@ data class Equipment(
     val id: Long,
     val code: String,
     val kind: String,
-    val zoneId: Long
+    val zoneId: Long,
+    val zoneName: String = "",
+    val installedAt: String = "",
+    val status: String = "active"
+)
+
+data class Position(
+    val id: Long,
+    val title: String
 )
 
 data class Staff(
     val id: Long,
     val fullName: String,
     val position: String,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val positionId: Long = 0,
+    val phone: String = "",
+    val hiredAt: String = ""
 )
 
 data class Shift(
@@ -110,3 +121,7 @@ data class DbStats(
 
 /** Ошибка предметной области с понятным пользователю сообщением. */
 class DomainException(message: String) : Exception(message)
+
+/** Безопасное сообщение для пользователя: технические исключения не показываем. */
+fun Throwable.userMessage(fallback: String): String =
+    (this as? DomainException)?.message?.takeIf { it.isNotBlank() } ?: fallback

@@ -23,7 +23,25 @@ class DatabaseManager(private val context: Context) {
         database?.let { if (it.isOpen) return it }
 
         val target = context.getDatabasePath(DB_NAME)
-        if (!target.exists()) {
+        var replaceDatabase = !target.exists()
+        if (!replaceDatabase) {
+            // При обновлении APK версия схемы/демо-набора из assets может
+            // отличаться от установленной локальной копии. В этом случае
+            // заменяем демонстрационную БД актуальной копией из assets,
+            // не требуя ручного «Восстановить демо-данные».
+            val installedVersion = runCatching {
+                SQLiteDatabase.openDatabase(
+                    target.path, null, SQLiteDatabase.OPEN_READONLY
+                ).use { old ->
+                    old.rawQuery("PRAGMA user_version", null).use { c ->
+                        if (c.moveToFirst()) c.getInt(0) else 0
+                    }
+                }
+            }.getOrDefault(0)
+            replaceDatabase = installedVersion != DB_VERSION
+        }
+        if (replaceDatabase) {
+            deleteDatabaseFiles(target)
             copyAssetDatabase(target)
         }
         val db = SQLiteDatabase.openDatabase(
@@ -45,13 +63,17 @@ class DatabaseManager(private val context: Context) {
         database?.close()
         database = null
         val target = context.getDatabasePath(DB_NAME)
+        deleteDatabaseFiles(target)
+        copyAssetDatabase(target)
+        database()
+    }
+
+    private fun deleteDatabaseFiles(target: File) {
         if (target.exists()) target.delete()
         // Удаляем сопутствующие файлы журнала, если они остались.
         File(target.path + "-journal").delete()
         File(target.path + "-wal").delete()
         File(target.path + "-shm").delete()
-        copyAssetDatabase(target)
-        database()
     }
 
     @Synchronized
@@ -73,5 +95,6 @@ class DatabaseManager(private val context: Context) {
 
     companion object {
         const val DB_NAME = "waterpark.db"
+        const val DB_VERSION = 2
     }
 }

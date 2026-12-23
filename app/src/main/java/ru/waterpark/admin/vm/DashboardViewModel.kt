@@ -12,11 +12,14 @@ import kotlinx.coroutines.launch
 import ru.waterpark.admin.WaterparkApp
 import ru.waterpark.admin.data.DashboardStats
 import ru.waterpark.admin.data.IncidentSummary
+import ru.waterpark.admin.data.userMessage
 
 data class DashboardUiState(
     val loading: Boolean = true,
     val stats: DashboardStats? = null,
     val recent: List<IncidentSummary> = emptyList(),
+    val adminName: String = "",
+    val adminSubtitle: String = "",
     val error: String? = null
 )
 
@@ -36,12 +39,25 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val stats = repository.dashboardStats()
                 val recent = repository.recentIncidents()
+                val admin = repository.currentAdmin()
+                val shift = repository.currentShiftLabel(admin.id)
                 _state.update {
-                    it.copy(loading = false, stats = stats, recent = recent, error = null)
+                    it.copy(
+                        loading = false,
+                        stats = stats,
+                        recent = recent,
+                        adminName = admin.fullName,
+                        adminSubtitle = if (shift != null) {
+                            "${admin.position} · смена $shift"
+                        } else {
+                            "${admin.position} · смена не назначена"
+                        },
+                        error = null
+                    )
                 }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(loading = false, error = e.message ?: "Ошибка чтения БД")
+                    it.copy(loading = false, error = e.userMessage("Не удалось загрузить данные"))
                 }
             }
         }

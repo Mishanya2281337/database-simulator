@@ -14,6 +14,7 @@ import ru.waterpark.admin.WaterparkApp
 import ru.waterpark.admin.data.Equipment
 import ru.waterpark.admin.data.IncidentType
 import ru.waterpark.admin.data.Zone
+import ru.waterpark.admin.data.userMessage
 
 data class CreateIncidentUiState(
     val loading: Boolean = true,
@@ -21,6 +22,8 @@ data class CreateIncidentUiState(
     val zones: List<Zone> = emptyList(),
     val types: List<IncidentType> = emptyList(),
     val equipment: List<Equipment> = emptyList(),
+    val adminId: Long = 0,
+    val adminName: String = "",
     val error: String? = null
 )
 
@@ -35,12 +38,19 @@ class CreateIncidentViewModel(application: Application) : AndroidViewModel(appli
             try {
                 val zones = repository.zones()
                 val types = repository.incidentTypes()
+                val admin = repository.currentAdmin()
                 _state.update {
-                    it.copy(loading = false, zones = zones, types = types)
+                    it.copy(
+                        loading = false,
+                        zones = zones,
+                        types = types,
+                        adminId = admin.id,
+                        adminName = admin.fullName
+                    )
                 }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(loading = false, error = e.message ?: "Ошибка чтения БД")
+                    it.copy(loading = false, error = e.userMessage("Не удалось загрузить данные"))
                 }
             }
         }
@@ -72,16 +82,18 @@ class CreateIncidentViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val id = repository.createIncident(
-                    zoneId, typeId, equipmentId, criticality, description
+                    zoneId, typeId, equipmentId, criticality, description,
+                    reportedBy = _state.value.adminId
                 )
                 withContext(Dispatchers.Main) {
-                    _state.update { it.copy(saving = false) }
+                    _state.update { it.copy(saving = false, error = null) }
                     onSuccess(id)
                 }
             } catch (e: Exception) {
+                val message = e.userMessage("Не удалось зарегистрировать происшествие")
                 withContext(Dispatchers.Main) {
-                    _state.update { it.copy(saving = false, error = e.message) }
-                    onError(e.message ?: "Не удалось зарегистрировать происшествие")
+                    _state.update { it.copy(saving = false, error = message) }
+                    onError(message)
                 }
             }
         }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,10 +75,10 @@ fun IncidentDetailScreen(
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
 
-    var showResolve by remember { mutableStateOf(false) }
-    var showReopen by remember { mutableStateOf(false) }
-    var showComment by remember { mutableStateOf(false) }
-    var showClose by remember { mutableStateOf(false) }
+    var showResolve by rememberSaveable { mutableStateOf(false) }
+    var showReopen by rememberSaveable { mutableStateOf(false) }
+    var showComment by rememberSaveable { mutableStateOf(false) }
+    var showClose by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(incidentId) { viewModel.load(incidentId) }
     LaunchedEffect(state.message) {

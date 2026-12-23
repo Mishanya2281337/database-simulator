@@ -172,13 +172,16 @@ class RepositoryTest {
         val created = repository.zones().first { it.id == id }
         assertEquals(33, created.capacity)
 
-        repository.updateZone(id, 44, "maintenance")
+        repository.updateZone(id, "Тестовая лагуна 2", "spa", 44, 66.5, "maintenance")
         val updated = repository.zones().first { it.id == id }
+        assertEquals("Тестовая лагуна 2", updated.name)
+        assertEquals("spa", updated.zoneType)
         assertEquals(44, updated.capacity)
+        assertEquals(66.5, updated.areaM2, 0.01)
         assertEquals("maintenance", updated.status)
 
         try {
-            repository.updateZone(id, 0, "open")
+            repository.updateZone(id, "Тестовая лагуна 2", "spa", 0, 66.5, "open")
             throw AssertionError("Нулевая вместимость должна быть отклонена")
         } catch (expected: DomainException) {
             assertTrue(expected.message!!.isNotBlank())
@@ -282,9 +285,62 @@ class RepositoryTest {
     }
 
     @Test
+    fun `current admin and local incident age are computed from database`() {
+        val admin = repository.currentAdmin()
+        assertTrue(admin.fullName.contains("Смирнова", ignoreCase = true))
+
+        val id = repository.createIncident(
+            zoneId = 1,
+            typeId = 1,
+            equipmentId = null,
+            criticality = 1,
+            description = "Проверка локального времени происшествия."
+        )
+        val age = repository.incident(id)?.durationMinutes ?: 0
+        assertTrue("Возраст не должен быть отрицательным: $age", age in 0..2)
+    }
+
+    @Test
+    fun `staff and equipment can be added and edited`() {
+        val staffId = repository.addStaff(
+            fullName = "Тестовый Сотрудник Иван Иванович",
+            positionId = repository.positions().first().id,
+            phone = "+79990000001",
+            hiredAt = "2026-01-10",
+            isActive = true
+        )
+        repository.updateStaff(
+            staffId,
+            "Тестовый Сотрудник Иван Петрович",
+            repository.positions().first().id,
+            "+79990000001",
+            "2026-01-10",
+            false
+        )
+        val person = repository.staff().first { it.id == staffId }
+        assertEquals("Тестовый Сотрудник Иван Петрович", person.fullName)
+        assertFalse(person.isActive)
+
+        val equipmentId = repository.addEquipment(
+            code = "CAM-901",
+            zoneId = 1,
+            kind = "camera",
+            installedAt = "2026-01-10",
+            status = "active"
+        )
+        repository.updateEquipment(
+            equipmentId, "CAM-901", 2, "sensor", "2026-01-11", "maintenance"
+        )
+        val item = repository.equipmentList().first { it.id == equipmentId }
+        assertEquals(2L, item.zoneId)
+        assertEquals("sensor", item.kind)
+        assertEquals("maintenance", item.status)
+    }
+
+    @Test
     fun `database integrity is valid`() {
         val stats = repository.dbStats()
-        assertEquals(1, stats.version)
+        assertEquals(2, stats.version)
         assertTrue(stats.incidents >= 64)
         val db = manager.database()
         val integrity = db.rawQuery("PRAGMA integrity_check", null).use {

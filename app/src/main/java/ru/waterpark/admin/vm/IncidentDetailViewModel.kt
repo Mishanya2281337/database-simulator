@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import ru.waterpark.admin.WaterparkApp
 import ru.waterpark.admin.data.IncidentDetails
 import ru.waterpark.admin.data.IncidentEvent
+import ru.waterpark.admin.data.userMessage
 
 data class IncidentDetailUiState(
     val loading: Boolean = true,
@@ -48,7 +49,7 @@ class IncidentDetailViewModel(application: Application) : AndroidViewModel(appli
                 }
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(loading = false, error = e.message ?: "Ошибка чтения БД")
+                    it.copy(loading = false, error = e.userMessage("Не удалось загрузить происшествие"))
                 }
             }
         }
@@ -83,7 +84,7 @@ class IncidentDetailViewModel(application: Application) : AndroidViewModel(appli
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     _state.update {
-                        it.copy(busy = false, message = e.message ?: "Операция не выполнена")
+                        it.copy(busy = false, message = e.userMessage("Операция не выполнена"))
                     }
                 }
             }

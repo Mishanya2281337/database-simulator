@@ -1,6 +1,5 @@
 package ru.waterpark.admin.ui.screens
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,11 +9,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -28,11 +25,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -45,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.waterpark.admin.data.Shift
+import ru.waterpark.admin.ui.components.ConfirmDialog
 import ru.waterpark.admin.ui.components.DropdownField
 import ru.waterpark.admin.ui.components.EmptyState
 import ru.waterpark.admin.ui.components.ErrorCard
@@ -70,7 +69,8 @@ import java.util.Locale
 fun ShiftsScreen(viewModel: ShiftsViewModel = viewModel()) {
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    var showAdd by remember { mutableStateOf(false) }
+    var showAdd by rememberSaveable { mutableStateOf(false) }
+    var deleteTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -92,7 +92,10 @@ fun ShiftsScreen(viewModel: ShiftsViewModel = viewModel()) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAdd = true }) {
+            FloatingActionButton(onClick = {
+                viewModel.clearSaveError()
+                showAdd = true
+            }) {
                 Icon(Icons.Default.Add, contentDescription = "Назначить смену")
             }
         }
@@ -136,7 +139,7 @@ fun ShiftsScreen(viewModel: ShiftsViewModel = viewModel()) {
                             items(shifts, key = { it.id }) { shift ->
                                 ShiftCard(
                                     shift = shift,
-                                    onDelete = { viewModel.deleteShift(shift.id) }
+                                    onDelete = { deleteTargetId = shift.id }
                                 )
                             }
                         }
@@ -150,11 +153,39 @@ fun ShiftsScreen(viewModel: ShiftsViewModel = viewModel()) {
         AddShiftDialog(
             staff = state.staff.filter { it.isActive },
             zones = state.zones,
-            onDismiss = { showAdd = false },
+            busy = state.busy,
+            error = state.saveError,
+            onDismiss = {
+                if (!state.busy) {
+                    showAdd = false
+                    viewModel.clearSaveError()
+                }
+            },
             onSave = { staffId, zoneId, date, time, hours ->
-                viewModel.addShift(staffId, zoneId, date, time, hours)
-                showAdd = false
+                viewModel.addShift(staffId, zoneId, date, time, hours) {
+                    showAdd = false
+                }
             }
+        )
+    }
+
+    deleteTargetId?.let { id ->
+        val shift = state.shifts.firstOrNull { it.id == id }
+        ConfirmDialog(
+            title = "Отменить смену?",
+            text = if (shift != null) {
+                "${shift.staffName} · ${Formats.ui(shift.startsAt)} — ${Formats.uiTime(shift.endsAt)}. " +
+                    "Прошедшие смены удалить нельзя."
+            } else {
+                "Смена будет удалена."
+            },
+            confirmText = "Отменить смену",
+            destructive = true,
+            onConfirm = {
+                if (id != null) viewModel.deleteShift(id)
+                deleteTargetId = null
+            },
+            onDismiss = { deleteTargetId = null }
         )
     }
 }
@@ -177,7 +208,7 @@ private fun DayHeader(day: String, count: Int) {
             color = MaterialTheme.colorScheme.primary
         )
         Text(
-            "$count смен",
+            Formats.shiftsCount(count),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -248,15 +279,22 @@ private fun ShiftCard(shift: Shift, onDelete: () -> Unit) {
 private fun AddShiftDialog(
     staff: List<ru.waterpark.admin.data.Staff>,
     zones: List<ru.waterpark.admin.data.Zone>,
+    busy: Boolean,
+    error: String?,
     onDismiss: () -> Unit,
     onSave: (Long, Long, LocalDate, LocalTime, Int) -> Unit
 ) {
-    var staffId by remember { mutableStateOf<Long?>(null) }
-    var zoneId by remember { mutableStateOf<Long?>(null) }
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    var time by remember { mutableStateOf(LocalTime.of(8, 0)) }
-    var hours by remember { mutableStateOf(8) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var staffId by rememberSaveable { mutableStateOf(0L) }
+    var zoneId by rememberSaveable { mutableStateOf(0L) }
+    var dateEpochDay by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
+    var startText by rememberSaveable { mutableStateOf("08:00") }
+    var hoursText by rememberSaveable { mutableStateOf("8") }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+
+    val date = LocalDate.ofEpochDay(dateEpochDay)
+    val startTime = runCatching { LocalTime.parse(startText.trim(), HH_MM) }.getOrNull()
+    val hours = hoursText.trim().toIntOrNull()?.takeIf { it in 1..12 }
+    val valid = staffId > 0 && zoneId > 0 && startTime != null && hours != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -266,61 +304,75 @@ private fun AddShiftDialog(
                 DropdownField(
                     label = "Сотрудник",
                     options = staff.map { it.id to "${it.fullName} · ${it.position}" },
-                    selected = staffId,
-                    onSelect = { staffId = it }
+                    selected = staffId.takeIf { it > 0 },
+                    onSelect = { staffId = it ?: 0L }
                 )
                 DropdownField(
                     label = "Зона",
                     options = zones.map { it.id to it.name },
-                    selected = zoneId,
-                    onSelect = { zoneId = it }
+                    selected = zoneId.takeIf { it > 0 },
+                    onSelect = { zoneId = it ?: 0L }
                 )
                 OutlinedDateField(
                     label = "Дата смены",
                     date = date,
                     onClick = { showDatePicker = true }
                 )
-                Text("Начало смены", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(8, 9, 10, 12, 14, 16, 18).forEach { hour ->
-                        FilterChip(
-                            selected = time.hour == hour,
-                            onClick = { time = LocalTime.of(hour, 0) },
-                            label = { Text("%02d:00".format(hour)) }
-                        )
-                    }
-                }
-                Text("Длительность", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(4, 8, 9, 12).forEach { value ->
-                        FilterChip(
-                            selected = hours == value,
-                            onClick = { hours = value },
-                            label = { Text("$value ч") }
-                        )
-                    }
-                }
-                Text(
-                    "Смена: ${date.format(DAY_FMT)} · ${time}–${ShiftsViewModel.shiftEnd(time, hours)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
+                OutlinedTextField(
+                    value = startText,
+                    onValueChange = { startText = it.take(5) },
+                    label = { Text("Начало смены (ЧЧ:ММ)") },
+                    placeholder = { Text("08:00") },
+                    singleLine = true,
+                    isError = startText.isNotEmpty() && startTime == null,
+                    supportingText = {
+                        if (startTime == null) Text("Введите время в формате ЧЧ:ММ")
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = hoursText,
+                    onValueChange = { value ->
+                        if (value.length <= 2 && value.all(Char::isDigit)) hoursText = value
+                    },
+                    label = { Text("Длительность, ч (1–12)") },
+                    singleLine = true,
+                    isError = hoursText.isNotEmpty() && hours == null,
+                    supportingText = {
+                        if (hours == null) Text("Допустимо от 1 до 12 часов")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (startTime != null && hours != null) {
+                    Text(
+                        "Смена: ${date.format(DAY_FMT)} · ${startTime.format(HH_MM)}–" +
+                            ShiftsViewModel.shiftEnd(startTime, hours),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (error != null) {
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(staffId!!, zoneId!!, date, time, hours) },
-                enabled = staffId != null && zoneId != null
-            ) { Text("Назначить") }
+                onClick = {
+                    if (valid && startTime != null && hours != null) {
+                        onSave(staffId, zoneId, date, startTime, hours)
+                    }
+                },
+                enabled = valid && !busy
+            ) { Text(if (busy) "Сохранение…" else "Назначить") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Отмена") }
         }
     )
 
@@ -334,9 +386,10 @@ private fun AddShiftDialog(
             confirmButton = {
                 TextButton(onClick = {
                     pickerState.selectedDateMillis?.let { millis ->
-                        date = Instant.ofEpochMilli(millis)
+                        dateEpochDay = Instant.ofEpochMilli(millis)
                             .atZone(ZoneOffset.UTC)
                             .toLocalDate()
+                            .toEpochDay()
                     }
                     showDatePicker = false
                 }) { Text("Выбрать") }
@@ -373,3 +426,4 @@ private fun OutlinedDateField(label: String, date: LocalDate, onClick: () -> Uni
 }
 
 private val DAY_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+private val HH_MM = DateTimeFormatter.ofPattern("HH:mm")

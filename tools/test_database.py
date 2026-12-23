@@ -167,14 +167,19 @@ def main() -> int:
         "SELECT id, staff_id, starts_at, ends_at FROM shifts "
         "WHERE starts_at > datetime('now','localtime') ORDER BY starts_at LIMIT 1"
     ).fetchone()
-    expect_error(
-        conn,
-        """INSERT INTO shifts (staff_id, zone_id, starts_at, ends_at)
-           VALUES (?, 1, ?, ?)""",
-        (row[1], row[2], row[3]),
-        case="T04", check="Пересечение смен одного сотрудника",
-        expected="отклонено триггером shift_overlap",
-    )
+    if row is None:
+        record("T04", "Пересечение смен одного сотрудника",
+               "отклонено триггером shift_overlap",
+               "в демо-базе нет будущих смен (устаревшие демоданные)", False)
+    else:
+        expect_error(
+            conn,
+            """INSERT INTO shifts (staff_id, zone_id, starts_at, ends_at)
+               VALUES (?, 1, ?, ?)""",
+            (row[1], row[2], row[3]),
+            case="T04", check="Пересечение смен одного сотрудника",
+            expected="отклонено триггером shift_overlap",
+        )
     conn.close()
 
     # ------------------------------------------------------------------
@@ -353,6 +358,106 @@ def main() -> int:
            "integrity_check=ok, FK без нарушений, 64 происшествия",
            f"integrity={integrity}, fk={len(fk)}, counts={counts}",
            integrity == "ok" and not fk and counts[0] == 64)
+
+    # ------------------------------------------------------------------
+    conn = fresh()
+    closed = conn.execute(
+        "SELECT id FROM incidents WHERE status='closed' LIMIT 1"
+    ).fetchone()[0]
+    expect_error(
+        conn,
+        "UPDATE incidents SET resolution=? WHERE id=?",
+        ("Попытка переписать решение закрытого происшествия.", closed),
+        case="T19", check="Решение закрытого происшествия неизменяемо",
+        expected="отклонено триггером incident_closed_immutable",
+    )
+    conn.close()
+
+    # ------------------------------------------------------------------
+    conn = fresh()
+    event = conn.execute("SELECT id FROM incident_events LIMIT 1").fetchone()[0]
+    expect_error(
+        conn,
+        "UPDATE incident_events SET comment=? WHERE id=?",
+        ("Попытка изменить историю.", event),
+        case="T20", check="Изменение записи журнала событий запрещено",
+        expected="отклонено триггером incident_events_immutable",
+    )
+    conn.close()
+
+    # ------------------------------------------------------------------
+    conn = fresh()
+    event = conn.execute("SELECT id FROM incident_events LIMIT 1").fetchone()[0]
+    expect_error(
+        conn,
+        "DELETE FROM incident_events WHERE id=?",
+        (event,),
+        case="T21", check="Удаление записи журнала событий запрещено",
+        expected="отклонено триггером incident_events_delete_forbidden",
+    )
+    conn.close()
+
+    # ------------------------------------------------------------------
+    conn = fresh()
+    future = conn.execute(
+        "SELECT id FROM shifts WHERE starts_at > datetime('now','localtime') "
+        "ORDER BY starts_at LIMIT 1"
+    ).fetchone()[0]
+    inactive = conn.execute(
+        "SELECT id FROM staff WHERE is_active=0 LIMIT 1"
+    ).fetchone()[0]
+    expect_error(
+        conn,
+        "UPDATE shifts SET staff_id=? WHERE id=?",
+        (inactive, future),
+        case="T22", check="Назначение неактивного сотрудника через UPDATE запрещено",
+        expected="отклонено триггером staff_is_inactive",
+    )
+    conn.close()
+
+    # ------------------------------------------------------------------
+    conn = fresh()
+    foreign_equipment = conn.execute(
+        "SELECT id FROM equipment WHERE zone_id <> 1 LIMIT 1"
+    ).fetchone()[0]
+    expect_error(
+        conn,
+        """INSERT INTO incidents
+           (zone_id, type_id, equipment_id, criticality, status,
+            description, reported_by, opened_at)
+           VALUES (1, 1, ?, 2, 'new',
+                   'Оборудование из чужой зоны', 1, ?)""",
+        (foreign_equipment, now.strftime("%Y-%m-%d %H:%M:%S")),
+        case="T23", check="Оборудование происшествия относится к его зоне",
+        expected="отклонено триггером equipment_zone_mismatch",
+    )
+    conn.close()
+
+    # ------------------------------------------------------------------
+    conn = fresh()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            """INSERT INTO incidents
+               (zone_id, type_id, equipment_id, criticality, status,
+                description, reported_by, opened_at)
+               VALUES (1, 1, NULL, 2, 'new',
+                       'Проверка локального времени', 1, ?)""",
+            (now.strftime("%Y-%m-%d %H:%M:%S"),),
+        )
+        incident = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.commit()
+        age = conn.execute(
+            "SELECT duration_minutes FROM v_incident_overview WHERE id=?",
+            (incident,),
+        ).fetchone()[0]
+        record("T24", "Возраст происшествия считается по локальному времени",
+               "-1..2 мин (не около -180 мин)", f"{age} мин", -1 <= age <= 2)
+    except sqlite3.Error as exc:
+        conn.rollback()
+        record("T24", "Возраст происшествия считается по локальному времени",
+               "-1..2 мин", f"ошибка: {exc}", False)
+    conn.close()
 
     # ------------------------------------------------------------------
     passed = sum(1 for r in results if r[4] == "PASS")

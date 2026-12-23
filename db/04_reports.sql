@@ -25,7 +25,7 @@ SELECT i.id,
            AND e.action = 'taken'
          ORDER BY e.created_at DESC
          LIMIT 1)    AS assignee,
-       CAST((julianday('now') - julianday(i.opened_at)) * 1440 AS INTEGER) AS age_minutes
+       CAST((julianday('now', 'localtime') - julianday(i.opened_at)) * 1440 AS INTEGER) AS age_minutes
 FROM incidents i
 JOIN zones          z ON z.id = i.zone_id
 JOIN incident_types t ON t.id = i.type_id
@@ -90,12 +90,12 @@ WITH problems AS (
            'Просроченное происшествие',
            '№' || i.id || ' — ' || z.name,
            t.title || ', критичность ' || i.criticality,
-           CAST(CAST((julianday('now') - julianday(i.opened_at)) * 1440 AS INTEGER) AS TEXT) || ' мин'
+           CAST(CAST((julianday('now', 'localtime') - julianday(i.opened_at)) * 1440 AS INTEGER) AS TEXT) || ' мин'
     FROM incidents i
     JOIN zones          z ON z.id = i.zone_id
     JOIN incident_types t ON t.id = i.type_id
     WHERE i.status IN ('new', 'in_progress')
-      AND (julianday('now') - julianday(i.opened_at)) * 1440 > CAST(:threshold_min AS INTEGER)
+      AND (julianday('now', 'localtime') - julianday(i.opened_at)) * 1440 > CAST(:threshold_min AS INTEGER)
 
     UNION ALL
 

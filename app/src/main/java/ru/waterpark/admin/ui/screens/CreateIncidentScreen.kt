@@ -28,7 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,16 +51,15 @@ fun CreateIncidentScreen(
 ) {
     val state by viewModel.state.collectAsState()
 
-    var zoneId by remember { mutableStateOf<Long?>(null) }
-    var typeId by remember { mutableStateOf<Long?>(null) }
-    var equipmentId by remember { mutableStateOf<Long?>(null) }
-    var criticality by remember { mutableStateOf(2) }
-    var description by remember { mutableStateOf("") }
-    var localError by remember { mutableStateOf<String?>(null) }
+    var zoneId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var typeId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var equipmentId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var criticality by rememberSaveable { mutableStateOf(2) }
+    var description by rememberSaveable { mutableStateOf("") }
+    var localError by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(zoneId) {
         viewModel.loadEquipment(zoneId)
-        equipmentId = null
     }
 
     Scaffold(
@@ -104,8 +103,8 @@ fun CreateIncidentScreen(
                         Icon(Icons.Default.Info, contentDescription = null)
                         Spacer(Modifier.height(0.dp))
                         Text(
-                            "  Автор: Смирнова А. В. · администратор смены. " +
-                                "После сохранения происшествие получит статус «Новое».",
+                            "  Автор: ${state.adminName.ifBlank { "текущий администратор" }} · " +
+                                "администратор смены. После сохранения происшествие получит статус «Новое».",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -118,7 +117,10 @@ fun CreateIncidentScreen(
                     label = "Зона",
                     options = state.zones.map { it.id to it.name },
                     selected = zoneId,
-                    onSelect = { zoneId = it },
+                    onSelect = {
+                        if (zoneId != it) equipmentId = null
+                        zoneId = it
+                    },
                     placeholder = "Выберите зону"
                 )
             }
